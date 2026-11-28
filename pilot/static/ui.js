@@ -44,6 +44,7 @@ let config = {}, subscriptions = new Set(), session = null;
 let profile = "";
 const profileKey = key => profile ? `agroai.${profile}.${key}` : `agroai.${key}`;
 let photoFile, photoURL, photoResult, photoResultContext, pendingField, drawing, scanMessage;
+let gpsWatch = null, notePoint = null;
 let activeLayer = "satellite";
 const map = L.map("map", {zoomControl:false}).setView([41.237,69.122], 15);
 L.control.zoom({position:"bottomright"}).addTo(map);
@@ -73,6 +74,7 @@ function persist() {
 
 function pickField(id) {
   finishDrawing();
+  text("weather-out","");
   current = id;
   scanMessage = null;
   $("crop").value = selected().crop;
@@ -98,13 +100,15 @@ function render(fit = false) {
   $("field").value = current;
   $("reshape").disabled = current === "demo";
   text("field-name",fieldName(field));
+  text("journal-field",fieldName(field));
+  text("photo-field",fieldName(field));
   text("mode",t(report?.source === "demo" ? "demo" : report ? "live" : "pending"));
   text("map-caption",t(activeLayer));
   text("trend-description",report ? t(report.source === "demo" ? "demoInfo" : "realInfo") : t("noScan"));
   const latest = report?.history.at(-1);
   $("metrics").replaceChildren(...["ndvi","ndmi"].map(metric => {
     const block = node("div","","metric");
-    block.append(node("span",metric.toUpperCase()),node("b",latest ? latest[metric].toFixed(2) : "—"),node("small",t(metric)));
+    block.append(node("span",t(metric)),node("b",latest ? latest[metric].toFixed(2) : "—"),node("small",metric.toUpperCase()));
     return block;
   }));
   $("subscribe").textContent = t(subscriptions.has(current) ? "unsubscribe" : "subscribe");
@@ -132,6 +136,7 @@ function drawMap(field, report, fit) {
     L.circleMarker(center,{radius:stressed ? 5 : 3,color:"#293927",fillColor:stressed ? "#ffe49b" : "#e3f6b6",
       fillOpacity:1,weight:1,interactive:false}).bindTooltip(node("span",zone.id),{permanent:true,direction:"center",className:"zone-tooltip"}).addTo(overlays);
   }
+  for (const note of field.notes || []) if (note.point) L.circleMarker([note.point.lat,note.point.lng],{radius:6,color:"#2563eb"}).bindTooltip(node("span",note.date.slice(0,10))).addTo(overlays);
   if (fit) map.fitBounds(bounds,{padding:[24,30],maxZoom:16});
 }
 
@@ -155,7 +160,7 @@ function drawAlert(report) {
   mapFocus.onclick = () => { map.setView([lat,lon],17); $("map").scrollIntoView({block:"nearest"}); };
   const inspect = node("a",t("inspect"));
   inspect.href = "#scout";
-  box.append(node("strong",`${t("zone")} ${alert.zone} · ${alert.metric.toUpperCase()} −${Math.round(alert.drop * 100)}%`),
+  box.append(node("strong",`${t("zone")} ${alert.zone} · ${t(alert.metric)} −${Math.round(alert.drop * 100)}%`),
     node("p",t("alertText")),node("p",`${alert.date} · ${lat.toFixed(5)}, ${lon.toFixed(5)}`),mapFocus,route,inspect);
 }
 
@@ -237,12 +242,15 @@ function updateDrawing() {
 }
 
 function beginDrawing(editing) {
+  finishDrawing();
   drawing = {points:[],editing};
   map.getContainer().style.cursor = "crosshair";
   updateDrawing();
 }
 
 function finishDrawing() {
+  if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch);
+  gpsWatch = null;
   drawing = null;
   map.getContainer().style.cursor = "";
   drawingLayer.clearLayers();
@@ -272,6 +280,7 @@ async function api(path,options={}) {
 const post = (path,data) => api(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
 
 function clearPhoto() {
+  notePoint = null; text("geo-status","");
   photoFile = photoResult = photoResultContext = undefined;
   $("photo").value = "";
   $("photo-preview").hidden = true;
@@ -283,22 +292,30 @@ function clearPhoto() {
 
 function displayPhotoResult(result) {
   const status = $("photo-status");
-  status.replaceChildren(node("span",(result.model ? result.model + " · " : "") + t(result.status)));
+  status.replaceChildren(node("span",t(result.status)));
   if (result.matches.length) {
     const list = node("ul");
-    result.matches.forEach(match => list.append(node("li",`${match.label} · ${Math.round(match.confidence * 100)}%`)));
-    status.append(list);
+    result.matches.forEach(match => list.append(node("li",`${symptomName(match.label)} · ${Math.round(match.confidence * 100)}%`)));
+    status.append(list,node("p", t(result.matches[0].label.toLowerCase().includes("healthy") ? "healthyPlan" : "inspectPlan")));
+    const label=result.matches[0].label;
+    if(!/healthy/i.test(label)) {
+      const share=node("a",language==="ru"?"Отправить результат своему агроному в Telegram":"Natijani Telegram orqali agronomga yuborish");
+      share.href="https://t.me/share/url?"+new URLSearchParams({url:location.origin,text:t($("crop").value)+" · "+symptomName(label)+"?"});
+      share.target="_blank";share.rel="noopener noreferrer";status.append(share);
+    }
   }
 }
 
 function displayNotes() {
   const notes = $("notes");
   notes.replaceChildren();
-  for (const note of [...(selected().notes || [])].reverse().slice(0,5)) {
+  if (!selected().notes?.length) notes.append(node("p",t("noNotes")));
+  for (const note of [...(selected().notes || [])].reverse()) {
     const entry = node("div","","note");
     entry.append(node("small",`${note.date.slice(0,10)} · ${t(note.crop)} · ${t(note.part)}${note.zone ? ` · ${note.zone}` : ""}`));
+    if (note.point) entry.append(node("small", [note.point.lat,note.point.lng].map(v=>v.toFixed(5)).join(", ")));
     if (note.value) entry.append(node("div",note.value));
-    for (const match of note.matches || []) entry.append(node("div",`${match.label} · ${Math.round(match.confidence*100)}%`));
+    for (const match of note.matches || []) entry.append(node("div",`${symptomName(match.label)} · ${Math.round(match.confidence*100)}%`));
     notes.append(entry);
   }
 }
@@ -504,6 +521,7 @@ $("crop").onchange = updatePhotoContext;
 $("part").onchange = updatePhotoContext;
 $("diagnose").onclick = async () => {
   if (!photoFile) { setStatus("photo-status","photoChoose"); return; }
+  if (["wheat","cotton","melon","onion"].includes($("crop").value)) {setStatus("photo-status","recordOnly");return;}
   const context = [current,photoFile,$("crop").value,$("part").value];
   const isSame = () => context.every((value,index) => value === [current,photoFile,$("crop").value,$("part").value][index]);
   $("diagnose").disabled = true;
@@ -528,13 +546,13 @@ $("save-note").onclick = () => {
   if (!value && !result) { setStatus("photo-status","noteRequired"); return; }
   const date = new Date().toISOString();
   field.notes = [...(field.notes || []),{id:crypto.randomUUID(),date,crop,part,value,
-    zone:reports.get(current)?.alert?.zone || null,matches:result?.matches || []}].slice(-100);
+    point:notePoint,zone:null,matches:result?.matches || []}].slice(-100);
   field.updatedAt = date;
   $("note").value = "";
   clearPhoto();
   persist();
-  displayNotes();
-  setStatus("photo-status","photoSaved");
+  render();
+  setStatus("photo-status",current === "demo" ? "demoSaved" : "photoSaved");
 };
 $("account").onclick = () => { renderAccount(); $("account-dialog").showModal(); };
 $("account-form").onsubmit = async event => {
@@ -570,6 +588,13 @@ renderLanguage();
 render(true);
 api("/api/config").then(async result => {
   config = result;
+  if (tg?.initData) {
+    const identity = await api("/api/telegram/me",{headers:{"X-Telegram-Init-Data":tg.initData}});
+    switchProfile("telegram-" + identity.id);
+    $("account").hidden = true;
+    $("profile-info").dataset.i = "tgProfile";
+    text("profile-info",t("tgProfile"));
+  }
   if (result.telegramBotUrl) {
     $("bot-link").href = result.telegramBotUrl;
     $("bot-link").hidden = false;

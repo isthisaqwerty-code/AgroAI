@@ -257,7 +257,7 @@ photo_requests = threading.BoundedSemaphore(2)
 @app.post("/api/photo")
 async def photo(image: UploadFile = File(...), crop: str = "apple", part: str = "leaf"):
     try:
-        if crop not in {"apple", "grape", "tomato", "strawberry"}:
+        if crop not in {"apple", "grape", "tomato", "strawberry", "cherry", "peach"}:
             raise HTTPException(422, "invalid_crop")
         if part not in {"leaf", "fruit", "stem"}:
             raise HTTPException(422, "invalid_part")
@@ -279,7 +279,8 @@ async def photo(image: UploadFile = File(...), crop: str = "apple", part: str = 
 
 
 CROP_BUTTONS = {"apple": ("Яблоня", "Olma"), "grape": ("Виноград", "Uzum"),
-                "tomato": ("Томат", "Pomidor"), "strawberry": ("Клубника", "Qulupnay")}
+                "tomato": ("Томат", "Pomidor"), "strawberry": ("Клубника", "Qulupnay"),
+                "cherry": ("Вишня / черешня", "Gilos"), "peach": ("Персик", "Shaftoli")}
 
 
 def chat_photo_result(callback):
@@ -341,7 +342,7 @@ def webhook(update: dict = Body(...), x_telegram_bot_api_secret_token: str = Hea
         buttons = [{"text": labels[int(uz)], "callback_data": "leaf:" + crop}
                    for crop, labels in CROP_BUTTONS.items()]
         telegram_send(chat["id"], "Какое растение на фото?" if not uz else "Suratda qaysi ekin?",
-                      [buttons[:2], buttons[2:]], reply_to=message["message_id"])
+                      [buttons[i:i+2] for i in range(0, len(buttons), 2)], reply_to=message["message_id"])
     else:
         telegram_send(chat["id"], "Отправьте фото одного листа для проверки или откройте карту участка."
                       if not uz else "Tekshirish uchun bitta barg suratini yuboring yoki maydon xaritasini oching.",
@@ -369,6 +370,17 @@ def subscription(data: Subscription):
     except httpx.HTTPError as exc:
         raise HTTPException(502, "sync_unavailable") from exc
     return {"enabled": data.enabled}
+
+
+@app.get("/api/telegram/me")
+def telegram_identity(x_telegram_init_data: str = Header(default="")):
+    token = setting("TELEGRAM_BOT_TOKEN")
+    if not token:
+        raise HTTPException(503, "telegram_unconfigured")
+    try:
+        return {"id": str(telegram_user(x_telegram_init_data, token))}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(403, "open_in_telegram") from exc
 
 
 @app.get("/api/telegram/subscriptions")

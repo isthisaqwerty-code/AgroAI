@@ -218,6 +218,9 @@ def find_alert(zones, latest_date, threshold=0.1):
 
 def analyze(geometry, days=90):
     field, projected, epsg, reverse = project(geometry)
+    projected = projected.buffer(-10)
+    if projected.is_empty:
+        raise ValueError("size")
     west, south, east, north = projected.bounds
     resolution = 20  # SWIR and SCL have native 20 m pixels.
     dimensions = (ceil((north - south) / resolution), ceil((east - west) / resolution))
