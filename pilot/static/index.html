@@ -1,106 +1,106 @@
-<!doctype html>
+<!DOCTYPE html>
+
 <html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#252e26">
-  <title>AgroAI — Мониторинг полей</title>
-  <link rel="stylesheet" href="/static/vendor/leaflet.css">
-  <link rel="stylesheet" href="/static/style.css">
-  <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script defer src="/static/vendor/leaflet.js"></script>
-  <script defer src="/static/locale.js"></script>
-  <script defer src="/static/field-copy.js"></script>
-  <script defer src="/static/ui.js"></script>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<meta content="#252e26" name="theme-color"/>
+<title>AgroAI — Мониторинг полей</title>
+<link href="/static/vendor/leaflet.css" rel="stylesheet"/>
+<link href="/static/style.css" rel="stylesheet"/>
+<script defer="" src="https://telegram.org/js/telegram-web-app.js"></script>
+<script defer="" src="/static/vendor/leaflet.js"></script>
+<script defer="" src="/static/locale.js"></script>
+<script defer="" src="/static/field-copy.js"></script>
+<script defer="" src="/static/ui.js"></script>
 </head>
 <body>
 <header>
-  <a class="brand" href="/" aria-label="AgroAI"><span class="brand-icon" aria-hidden="true">✳</span> AgroAI<span class="brand-region">UZ</span></a>
-  <div class="header-actions">
-    <label><span class="sr-only" data-i="language">Язык</span><select id="language"><option value="ru">Русский</option><option value="uz">O‘zbekcha</option></select></label>
+<a aria-label="AgroAI" class="brand" href="/"><span aria-hidden="true" class="brand-icon">✳</span> AgroAI<span class="brand-region">UZ</span></a>
+<div class="header-actions">
 
-  </div>
+<a class="profile-link" data-i="profile" href="#profile"></a></div>
 </header>
 <main>
-  <div class="page-head">
-    <div>
-      <p class="location"><span>●</span> <span data-i="region">Узбекистан · Ташкентская область</span></p>
-      <h1 data-i="title">Мониторинг полей</h1>
-      <p class="intro" data-i="intro">От спутникового сигнала до осмотра растения.</p>
-    </div>
-    <button id="add" class="primary" data-i="add">＋ Новый участок</button>
-  </div>
-  <nav class="screens"><a href="#plots" data-i="fieldsTab"></a><a href="#scout" data-i="photoTab"></a><a href="#journal" data-i="journal"></a><a href="#profile" data-i="profile"></a></nav>
-  <div class="workspace">
-    <section id="plots" class="card map-card" aria-labelledby="map-title">
-      <div class="card-head"><div><h2 id="map-title" data-i="map">Карта участков</h2><p data-i="drawHelp">Для снимков проведите контур на 10–15 м внутри границы.</p></div><div class="map-actions"><button id="import" data-i="import">Импорт GeoJSON</button><button id="export" data-i="export">Экспорт</button><input id="geo-file" type="file" accept=".json,.geojson,application/geo+json" hidden></div></div>
-      <div class="map-wrap"><div id="map" aria-label="Карта Leaflet"></div><div class="map-caption"><span></span> <span id="map-caption"></span></div></div>
-      <div class="drawbar" id="drawbar" hidden><p id="drawtext"></p><button id="walk" type="button" data-i="walk"></button><button id="undo" data-i="undo">Убрать точку</button><button id="cancel" data-i="cancel">Отмена</button><button id="finish" class="primary" data-i="finish">Замкнуть контур</button></div>
-      <div class="map-footer"><label><span class="sr-only" data-i="field">Участок</span><select id="field"></select></label><button id="reshape" data-i="reshape">Обвести заново</button><button id="layer" data-i="layer">Сменить подложку</button></div>
-    </section>
-    <aside>
-      <section id="satellite-check" class="card status-card">
-        <div class="card-head"><div><p class="section-kicker" data-i="watch">СОСТОЯНИЕ УЧАСТКА</p><h2 id="field-name">Сад · Зангиата</h2></div><span id="mode" class="pill">Демо</span></div>
-        <p class="extra" data-i="limitations"></p><div id="metrics" class="metrics"></div>
-        <div id="alert" class="alert"></div>
-        <div class="scan-actions">
-          <label><span data-i="period">История снимков</span><select id="days"><option value="45" data-i="d45">45 дней</option><option value="90" selected data-i="d90">90 дней</option><option value="365" data-i="d365">1 год</option><option value="730" data-i="d730">2 года</option></select></label>
-          <button id="scan" class="primary" data-i="scan">Получить снимки</button>
-          <button hidden id="subscribe" data-i="subscribe">Включить алерты Telegram</button>
-          <p id="scan-status" role="status"></p>
-        </div>
-      </section>
-    <section class="card extra"><h2 data-i="weather"></h2><button id="forecast" data-i="forecast"></button><p role="status" id="weather-out"></p><small>Open-Meteo</small></section></aside>
-  </div>
-  <div class="lower">
-    <section class="card trend-card">
-      <div class="card-head"><div><h2 data-i="trend">История наблюдений</h2><p id="trend-description"></p></div><div class="legend"><span></span> <b data-i="ndvi"></b> <span></span> <b data-i="ndmi"></b></div></div>
-      <div id="chart"></div>
-      <details><summary data-i="scenes">Таблица снимков</summary><div id="observations"></div></details>
-    </section>
-    <section class="card photo-card" id="scout">
-      <div class="card-head"><div><h2 data-i="photoTitle">Полевой осмотр</h2><p data-i="photoHelp">Загрузите фото растения и запишите, что увидели.</p></div></div>
-      <div class="photo-content">
-        <details><summary data-i="tryExample">Проверить модель на примере</summary>
-          <p data-i="exampleHelp">Выберите размеченное фото. AgroAI отправит его в ту же модель, которая проверяет ваши снимки. Метка указана для сравнения.</p>
-          <select id="example-photo" aria-label="Sample"><option value="apple-scab" data-i="appleScab">Яблоня · парша</option><option value="tomato-healthy" data-i="healthyTomato">Томат · здоровый лист</option><option value="tomato-late-blight" data-i="lateBlight">Томат · фитофтороз</option></select>
-          <button id="run-example" type="button" data-i="runExample">Проверить пример</button>
-          <p><a href="https://huggingface.co/spaces/Praneeth9392/plant-disease-detection/tree/main/examples" target="_blank" rel="noopener">Hugging Face · examples</a></p>
-        </details>
-        <p class="context" id="photo-field"></p><div class="pair">
-          <label><span data-i="crop">Культура</span><select id="crop"><option value="apple" data-i="apple">Яблоня</option><option value="grape" data-i="grape">Виноград</option><option value="tomato" data-i="tomato">Томат</option><option data-i="cherry" value="cherry"></option><option data-i="peach" value="peach"></option><option data-i="cotton" value="cotton"></option><option data-i="wheat" value="wheat"></option><option data-i="onion" value="onion"></option><option data-i="melon" value="melon"></option><option value="strawberry" data-i="strawberry">Клубника</option></select></label>
-          <label><span data-i="part">Часть растения</span><select id="part"><option data-i="leaf" value="leaf">Лист</option><option data-i="fruit" value="fruit">Плод</option><option data-i="stem" value="stem">Стебель / ствол</option></select></label>
-        </div>
-        <label class="upload" for="photo"><span aria-hidden="true">＋</span> <span data-i="choose">Выбрать фото · JPG, PNG или WebP</span></label>
-        <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only">
-        <img id="photo-preview" alt="" hidden>
-        <p id="photo-status" role="status"></p>
-        <label><span data-i="notes">Наблюдения</span><textarea id="note" rows="2" maxlength="500"></textarea></label>
-        <div class="photo-actions"><button id="diagnose" data-i="diagnose">Проверить фото</button><button id="save-note" class="primary" data-i="saveNote">Сохранить запись</button></div>
-        <button id="locate" data-i="locate"></button><p id="geo-status" role="status"></p>
-      </div>
-    </section>
-  </div>
-  <section id="journal" class="card extra"><h2 data-i="journal"></h2><p id="journal-field"></p><div id="notes"></div></section>
-  <section id="profile" class="card extra"><h2 data-i="profile"></h2><p id="profile-info"></p><button id="account" data-i="account"></button> <a id="bot-link" hidden target="_blank" rel="noopener" data-i="navBot"></a></section>
-  <footer><span>AgroAI</span><p data-i="footer">Sentinel‑2 L2A · Зоны осмотра рассчитываются по пикселям снимка.</p></footer>
+<div class="page-head">
+<div>
+
+<h1 data-i="title">Мониторинг полей</h1>
+
+</div>
+<button class="primary" data-i="add" id="add">＋ Новый участок</button>
+</div>
+<nav class="screens"><a data-i="fieldsTab" href="#plots"></a><a data-i="tabPhotoShort" href="#scout"></a><a data-i="journal" href="#journal"></a></nav>
+<div class="workspace" hidden="">
+<section aria-label="AgroAI" class="card map-card" id="plots">
+<div class="card-head"><label><span class="sr-only" data-i="field">Участок</span><select id="field"></select><span class="pill" id="mode">Демо</span></label><details class="fold"><summary data-i="mapOptions"></summary><div class="option-list"><button data-i="reshape" id="reshape">Обвести заново</button><button data-i="layer" id="layer">Сменить подложку</button><button data-i="import" id="import">Импорт GeoJSON</button><button data-i="export" id="export">Экспорт</button><input accept=".json,.geojson,application/geo+json" hidden="" id="geo-file" type="file"/></div></details></div>
+<div class="map-wrap"><div aria-label="Карта Leaflet" id="map"></div><div class="map-caption"><span></span> <span id="map-caption"></span></div></div>
+<div class="drawbar" hidden="" id="drawbar"><p data-i="drawHelp"></p><p id="drawtext"></p><button data-i="walk" id="walk" type="button"></button><button data-i="undo" id="undo">Убрать точку</button><button data-i="cancel" id="cancel">Отмена</button><button class="primary" data-i="finish" id="finish">Замкнуть контур</button></div>
+
+</section>
+
+</div><details class="fold" hidden="" id="field-report"><summary data-i="reportTab"></summary><aside>
+<section class="card status-card" id="satellite-check">
+<div class="card-head"><div><p class="section-kicker" data-i="watch">СОСТОЯНИЕ УЧАСТКА</p><h2 id="field-name">Сад · Зангиата</h2></div></div>
+<div class="metrics" id="metrics"></div>
+<div class="alert" id="alert"></div>
+<div class="scan-actions">
+<label><span data-i="period">История снимков</span><select id="days"><option data-i="d45" value="45">45 дней</option><option data-i="d90" selected="" value="90">90 дней</option><option data-i="d365" value="365">1 год</option><option data-i="d730" value="730">2 года</option></select></label>
+<button class="primary" data-i="scan" id="scan">Получить снимки</button>
+<button data-i="subscribe" hidden="" id="subscribe">Включить алерты Telegram</button>
+<p id="scan-status" role="status"></p>
+</div>
+<p class="extra" data-i="limitations"></p></section>
+<section class="card extra"><h2 data-i="weather"></h2><button data-i="forecast" id="forecast"></button><p id="weather-out" role="status"></p><small>Open-Meteo</small></section></aside><section class="card trend-card">
+<div class="card-head"><div><h2 data-i="trend">История наблюдений</h2><p id="trend-description"></p></div><div class="legend"><span></span> <b data-i="ndvi"></b> <span></span> <b data-i="ndmi"></b></div></div>
+<div id="chart"></div>
+<details><summary data-i="scenes">Таблица снимков</summary><div id="observations"></div></details>
+</section></details>
+<div class="lower" hidden="">
+
+<section class="card photo-card" id="scout">
+
+<div class="photo-content">
+
+<p class="context" id="photo-field"></p><div class="pair">
+<label><span data-i="crop">Культура</span><select id="crop"><option data-i="apple" value="apple">Яблоня</option><option data-i="grape" value="grape">Виноград</option><option data-i="tomato" value="tomato">Томат</option><option data-i="cherry" value="cherry"></option><option data-i="peach" value="peach"></option><option data-i="cotton" value="cotton"></option><option data-i="wheat" value="wheat"></option><option data-i="onion" value="onion"></option><option data-i="melon" value="melon"></option><option data-i="strawberry" value="strawberry">Клубника</option></select></label>
+<label><span data-i="part">Часть растения</span><select id="part"><option data-i="leaf" value="leaf">Лист</option><option data-i="fruit" value="fruit">Плод</option><option data-i="stem" value="stem">Стебель / ствол</option></select></label>
+</div>
+<label class="upload" for="photo"><span aria-hidden="true">＋</span> <span data-i="choose">Выбрать фото · JPG, PNG или WebP</span></label>
+<input accept="image/jpeg,image/png,image/webp" class="sr-only" id="photo" type="file"/>
+<img alt="" hidden="" id="photo-preview"/>
+<p id="photo-status" role="status"></p>
+
+<div class="photo-actions"><button class="primary" data-i="diagnose" id="diagnose">Проверить фото</button></div>
+
+<details class="fold"><summary data-i="saveVisit"></summary><label><span data-i="notes">Наблюдения</span><textarea id="note" maxlength="500" rows="2"></textarea></label><button data-i="locate" id="locate"></button><p id="geo-status" role="status"></p><button class="primary" data-i="saveNote" id="save-note">Сохранить запись</button></details><details><summary data-i="tryExample">Проверить модель на примере</summary>
+<p data-i="exampleHelp">Выберите размеченное фото. AgroAI отправит его в ту же модель, которая проверяет ваши снимки. Метка указана для сравнения.</p>
+<select aria-label="Sample" id="example-photo"><option data-i="appleScab" value="apple-scab">Яблоня · парша</option><option data-i="healthyTomato" value="tomato-healthy">Томат · здоровый лист</option><option data-i="lateBlight" value="tomato-late-blight">Томат · фитофтороз</option></select>
+<button data-i="runExample" id="run-example" type="button">Проверить пример</button>
+<p><a href="https://huggingface.co/spaces/Praneeth9392/plant-disease-detection/tree/main/examples" rel="noopener" target="_blank">Hugging Face · examples</a></p>
+</details></div>
+</section>
+</div>
+<section class="card extra" hidden="" id="journal"><p id="journal-field"></p><div id="notes"></div></section>
+<section class="card extra" hidden="" id="profile"><label><span class="sr-only" data-i="language">Язык</span><select id="language"><option value="ru">Русский</option><option value="uz">O‘zbekcha</option></select></label><p id="profile-info"></p><button data-i="account" id="account"></button> <a data-i="navBot" hidden="" id="bot-link" rel="noopener" target="_blank"></a><footer><span>AgroAI</span><p data-i="footer">Sentinel‑2 L2A · Зоны осмотра рассчитываются по пикселям снимка.</p></footer></section>
+
 </main>
 <dialog id="field-dialog"><form id="field-form">
-  <h2 data-i="addTitle">Сохранить участок</h2>
-  <label><span data-i="name">Название</span><input id="new-name" required maxlength="80"></label>
-  <label><span data-i="crop">Культура</span><select id="new-crop"><option data-i="apple" value="apple">Яблоня</option><option data-i="grape" value="grape">Виноград</option><option data-i="tomato" value="tomato">Томат</option><option data-i="cherry" value="cherry"></option><option data-i="peach" value="peach"></option><option data-i="cotton" value="cotton"></option><option data-i="wheat" value="wheat"></option><option data-i="onion" value="onion"></option><option data-i="melon" value="melon"></option><option data-i="strawberry" value="strawberry">Клубника</option></select></label>
-  <div class="photo-actions"><button type="button" data-close="field-dialog" data-i="cancel">Отмена</button><button class="primary" data-i="save">Сохранить</button></div>
+<h2 data-i="addTitle">Сохранить участок</h2>
+<label><span data-i="name">Название</span><input id="new-name" maxlength="80" required=""/></label>
+<label><span data-i="crop">Культура</span><select id="new-crop"><option data-i="apple" value="apple">Яблоня</option><option data-i="grape" value="grape">Виноград</option><option data-i="tomato" value="tomato">Томат</option><option data-i="cherry" value="cherry"></option><option data-i="peach" value="peach"></option><option data-i="cotton" value="cotton"></option><option data-i="wheat" value="wheat"></option><option data-i="onion" value="onion"></option><option data-i="melon" value="melon"></option><option data-i="strawberry" value="strawberry">Клубника</option></select></label>
+<div class="photo-actions"><button data-close="field-dialog" data-i="cancel" type="button">Отмена</button><button class="primary" data-i="save">Сохранить</button></div>
 </form></dialog>
 <dialog id="account-dialog"><form id="account-form">
-  <h2 data-i="account">Аккаунт</h2><p id="account-status" role="status"></p>
-  <div id="login-fields">
-    <label>Email<input id="email" type="email" autocomplete="email"></label>
-    <label><span data-i="password">Пароль</span><input id="password" type="password" autocomplete="current-password" minlength="8"></label>
-    <div class="photo-actions"><button type="submit" value="signup" data-i="signup">Регистрация</button><button type="submit" class="primary" value="login" data-i="login">Войти</button></div>
-  </div>
-  <div id="sync-actions" class="photo-actions" hidden><button type="button" id="sync" data-i="sync">Синхронизировать</button><button type="button" id="logout" data-i="logout">Выйти</button></div>
-  <button type="button" data-close="account-dialog" data-i="close">Закрыть</button>
+<h2 data-i="account">Аккаунт</h2><p id="account-status" role="status"></p>
+<div id="login-fields">
+<label>Email<input autocomplete="email" id="email" type="email"/></label>
+<label><span data-i="password">Пароль</span><input autocomplete="current-password" id="password" minlength="8" type="password"/></label>
+<div class="photo-actions"><button data-i="signup" type="submit" value="signup">Регистрация</button><button class="primary" data-i="login" type="submit" value="login">Войти</button></div>
+</div>
+<div class="photo-actions" hidden="" id="sync-actions"><button data-i="sync" id="sync" type="button">Синхронизировать</button><button data-i="logout" id="logout" type="button">Выйти</button></div>
+<button data-close="account-dialog" data-i="close" type="button">Закрыть</button>
 </form></dialog>
-<script defer src="/static/field-tools.js"></script>
+<script defer="" src="/static/field-tools.js"></script>
 </body>
 </html>

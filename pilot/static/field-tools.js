@@ -1,5 +1,5 @@
 "use strict";
-const views = {plots:[".workspace",".trend-card"],scout:["#scout"],journal:["#journal"],profile:["#profile"]};
+const views = {plots:[".workspace","#field-report"],scout:["#scout"],journal:["#journal"],profile:["#profile"]};
 function route() {
   const hash = location.hash.slice(1);
   const view = Object.hasOwn(views,hash) ? hash : "plots";
@@ -11,8 +11,7 @@ function route() {
   document.querySelector(".page-head h1").dataset.i = {plots:"fieldsTab",scout:"photoTab",journal:"journal",profile:"profile"}[view];
   const heading = document.querySelector(".page-head h1");
   heading.textContent=t(heading.dataset.i);
-  document.querySelector(".intro").hidden = view !== "plots";
-  for (const link of document.querySelectorAll(".screens a")) {
+  for (const link of document.querySelectorAll(".screens a,.profile-link")) {
     if (link.hash === "#" + view) link.setAttribute("aria-current","page");
     else link.removeAttribute("aria-current");
   }

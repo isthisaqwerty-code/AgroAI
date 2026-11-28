@@ -34,3 +34,5 @@ function symptomName(label) {
   const row = symptomLabels.find(([pattern])=>pattern.test(label));
   return row ? row[language==="uz"?2:1] : label;
 }
+Object.assign(localization.ru,{tabPhotoShort:"Фото",mapOptions:"Действия",reportTab:"Состояние поля и прогноз",saveVisit:"Записать осмотр в журнал"});
+Object.assign(localization.uz,{tabPhotoShort:"Surat",mapOptions:"Amallar",reportTab:"Maydon holati va prognoz",saveVisit:"Kuzatuvni kundalikka yozish"});
