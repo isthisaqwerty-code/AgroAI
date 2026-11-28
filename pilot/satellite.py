@@ -160,8 +160,16 @@ def read_band(client, item, name, grid, epsg, dimensions):
         raise ValueError("asset host")
     values = np.full(dimensions, np.nan, dtype="float32")
     destination_crs = f"EPSG:{epsg}"
-    # Read just the windows touched by the destination, including a small alignment margin.
-    with rasterio.open(f"{uuid4().hex}.tif", opener=lambda _path, mode="rb": RangeFile(client, url)) as source:
+    filename = f"{uuid4().hex}.tif"
+
+    def opener(path, mode="rb"):
+        if path.rsplit("/", 1)[-1] != filename:
+            raise FileNotFoundError(path)
+        return RangeFile(client, url)
+
+    # Keep sidecar probes away from the COG reader.
+    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_PAM_ENABLED=False), \
+            rasterio.open(filename, opener=opener) as source:
         bounds = transform_bounds(destination_crs, source.crs, *array_bounds(*dimensions, grid))
         extent = from_bounds(*bounds, transform=source.transform)
         window = Window(int(extent.col_off) - 2, int(extent.row_off) - 2,
