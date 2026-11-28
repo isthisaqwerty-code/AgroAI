@@ -570,6 +570,11 @@ renderLanguage();
 render(true);
 api("/api/config").then(async result => {
   config = result;
+  if (result.telegramBotUrl) {
+    $("bot-link").href = result.telegramBotUrl;
+    $("bot-link").hidden = false;
+  }
+  $("subscribe").hidden = !(result.telegram && tg?.initData);
   if (result.telegram && tg?.initData) {
     const response = await api("/api/telegram/subscriptions",{headers:{"X-Telegram-Init-Data":tg.initData}});
     subscriptions = new Set(response.fields);

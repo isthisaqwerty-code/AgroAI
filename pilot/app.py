@@ -52,6 +52,36 @@ def bot_url():
     return value if urlparse(value).scheme == "https" else ""
 
 
+def webhook_secret():
+    token = setting("TELEGRAM_BOT_TOKEN")
+    return setting("TELEGRAM_WEBHOOK_SECRET") or (hmac.digest(token.encode(), b"AgroAI webhook", "sha256").hex() if token else "")
+
+
+telegram_link = ""
+
+
+@app.on_event("startup")
+async def connect_telegram():
+    global telegram_link
+    token = setting("TELEGRAM_BOT_TOKEN")
+    if not token or not bot_url():
+        return
+    base = f"https://api.telegram.org/bot{token}"
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            me = (await client.get(base + "/getMe")).json()
+            if not me.get("ok"):
+                return
+            hook = (await client.post(base + "/setWebhook", json={
+                "url": bot_url().rstrip("/") + "/api/telegram/webhook",
+                "secret_token": webhook_secret(), "allowed_updates": ["message"]
+            })).json()
+            if hook.get("ok"):
+                telegram_link = "https://t.me/" + me["result"]["username"]
+    except (httpx.HTTPError, ValueError, KeyError):
+        return
+
+
 def safe_match(provided, expected):
     return bool(expected) and hmac.compare_digest(provided.encode(), expected.encode())
 
@@ -129,11 +159,12 @@ def config():
     name = "YOLO" if detector else MODEL_NAME if setting("AGROAI_LEAF_MODEL_DISABLED") != "1" else ""
     return {
         "photoModel": bool(name),
+        "telegramBotUrl": telegram_link,
         "photoModelName": name,
         "photoLeafOnly": name == MODEL_NAME,
         "supabaseUrl": setting("SUPABASE_URL"),
         "supabaseKey": setting("SUPABASE_PUBLISHABLE_KEY"),
-        "telegram": bool(setting("TELEGRAM_BOT_TOKEN") and setting("TELEGRAM_WEBHOOK_SECRET")
+        "telegram": bool(setting("TELEGRAM_BOT_TOKEN") and telegram_link
                          and setting("AGROAI_CRON_SECRET") and setting("SUPABASE_SERVICE_ROLE_KEY")
                          and setting("SUPABASE_URL") and bot_url()),
     }
@@ -248,7 +279,7 @@ async def photo(image: UploadFile = File(...), crop: str = "apple", part: str = 
 
 @app.post("/api/telegram/webhook")
 def webhook(update: dict = Body(...), x_telegram_bot_api_secret_token: str = Header(default="")):
-    if not safe_match(x_telegram_bot_api_secret_token, setting("TELEGRAM_WEBHOOK_SECRET")):
+    if not safe_match(x_telegram_bot_api_secret_token, webhook_secret()):
         raise HTTPException(403, "forbidden")
     message = update.get("message") or {}
     chat = message.get("chat") or {}

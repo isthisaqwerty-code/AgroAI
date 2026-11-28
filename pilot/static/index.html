@@ -29,22 +29,23 @@
     </div>
     <button id="add" class="primary" data-i="add">＋ Новый участок</button>
   </div>
+  <nav class="task-nav"><a href="#plots" data-i="navPlots">Мои участки</a><a href="#satellite-check" data-i="navScan">Проверить со спутника</a><a href="#scout" data-i="navPhoto">Проверить лист по фото</a><a id="bot-link" hidden target="_blank" rel="noopener" data-i="navBot">Открыть Telegram-бота</a></nav>
   <div class="workspace">
-    <section class="card map-card" aria-labelledby="map-title">
+    <section id="plots" class="card map-card" aria-labelledby="map-title">
       <div class="card-head"><div><h2 id="map-title" data-i="map">Карта участков</h2><p data-i="drawHelp">Для снимков проведите контур на 10–15 м внутри границы.</p></div><div class="map-actions"><button id="import" data-i="import">Импорт GeoJSON</button><button id="export" data-i="export">Экспорт</button><input id="geo-file" type="file" accept=".json,.geojson,application/geo+json" hidden></div></div>
       <div class="map-wrap"><div id="map" aria-label="Карта Leaflet"></div><div class="map-caption"><span></span> <span id="map-caption"></span></div></div>
       <div class="drawbar" id="drawbar" hidden><p id="drawtext"></p><button id="undo" data-i="undo">Убрать точку</button><button id="cancel" data-i="cancel">Отмена</button><button id="finish" class="primary" data-i="finish">Замкнуть контур</button></div>
       <div class="map-footer"><label><span class="sr-only" data-i="field">Участок</span><select id="field"></select></label><button id="reshape" data-i="reshape">Обвести заново</button><button id="layer" data-i="layer">Сменить подложку</button></div>
     </section>
     <aside>
-      <section class="card status-card">
+      <section id="satellite-check" class="card status-card">
         <div class="card-head"><div><p class="section-kicker" data-i="watch">СОСТОЯНИЕ УЧАСТКА</p><h2 id="field-name">Сад · Зангиата</h2></div><span id="mode" class="pill">Демо</span></div>
         <div id="metrics" class="metrics"></div>
         <div id="alert" class="alert"></div>
         <div class="scan-actions">
           <label><span data-i="period">История снимков</span><select id="days"><option value="45" data-i="d45">45 дней</option><option value="90" selected data-i="d90">90 дней</option><option value="365" data-i="d365">1 год</option><option value="730" data-i="d730">2 года</option></select></label>
           <button id="scan" class="primary" data-i="scan">Получить снимки</button>
-          <button id="subscribe" data-i="subscribe">Включить алерты Telegram</button>
+          <button hidden id="subscribe" data-i="subscribe">Включить алерты Telegram</button>
           <p id="scan-status" role="status"></p>
         </div>
       </section>

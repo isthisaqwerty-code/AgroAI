@@ -1,8 +1,9 @@
 const localization = {
   ru: {
+    navPlots:"Мои участки", navScan:"Проверить со спутника", navPhoto:"Проверить лист по фото", navBot:"Открыть Telegram-бота",
     tryExample:"Проверить модель на примере",exampleHelp:"Выберите размеченное фото. AgroAI отправит его в ту же модель, которая проверяет ваши снимки. Метка указана для сравнения.",appleScab:"Яблоня · парша",healthyTomato:"Томат · здоровый лист",lateBlight:"Томат · фитофтороз",runExample:"Проверить пример",
     language:"Язык", account:"Аккаунт", region:"Узбекистан · Ташкентская область", title:"Мониторинг полей",
-    intro:"От спутникового сигнала до осмотра растения.", add:"＋ Новый участок", map:"Карта участков",
+    intro:"Попробуйте на учебном саде или добавьте свой участок. Для проверки фото участок создавать не нужно.", add:"＋ Новый участок", map:"Карта участков",
     drawHelp:"Для снимков проведите контур на 10–15 м внутри границы.", import:"Импорт GeoJSON", export:"Экспорт",
     undo:"Убрать точку", cancel:"Отмена", finish:"Замкнуть контур", field:"Участок", reshape:"Обвести заново",
     layer:"Сменить подложку", watch:"СОСТОЯНИЕ УЧАСТКА", period:"История снимков", scan:"Получить снимки",
@@ -40,9 +41,10 @@ const localization = {
     unsubscribed:"Алерты Telegram выключены.", localError:"В браузере недостаточно места для записи."
   },
   uz: {
+    navPlots:"Maydonlarim", navScan:"Sun’iy yo‘ldosh orqali tekshirish", navPhoto:"Barg suratini tekshirish", navBot:"Telegram botni ochish",
     tryExample:"Modelni namunada sinash",exampleHelp:"Belgilangan suratni tanlang. AgroAI uni sizning suratlaringizni tekshiradigan modelga yuboradi. Model javobini berilgan belgi bilan solishtiring.",appleScab:"Olma · kalmaraz",healthyTomato:"Pomidor · sog‘lom barg",lateBlight:"Pomidor · fitoftoroz",runExample:"Namunani tekshirish",
     language:"Til", account:"Hisob", region:"O‘zbekiston · Toshkent viloyati", title:"Dala monitoringi",
-    intro:"Sun’iy yo‘ldosh signalidan o‘simlik tekshiruvigacha.", add:"＋ Yangi maydon", map:"Maydonlar xaritasi",
+    intro:"Namunaviy bog‘ni tekshiring yoki maydoningizni qo‘shing. Barg suratini maydon yaratmasdan ham tekshirishingiz mumkin.", add:"＋ Yangi maydon", map:"Maydonlar xaritasi",
     drawHelp:"Tahlil uchun chegaradan 10–15 m ichkarida kontur chizing.", import:"GeoJSON yuklash", export:"Eksport",
     undo:"Nuqtani olib tashlash", cancel:"Bekor qilish", finish:"Konturni yopish", field:"Maydon", reshape:"Qayta chizish",
     layer:"Xarita qatlamini almashtirish", watch:"MAYDON HOLATI", period:"Kuzatuv davri", scan:"Tasvirlarni olish",
