@@ -11,7 +11,7 @@ from urllib.parse import parse_qsl, urlencode, urlparse
 
 import httpx
 from fastapi import Body, FastAPI, File, Header, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
@@ -98,6 +98,24 @@ def telegram_send(chat_id, message, keyboard=None):
 @app.get("/", include_in_schema=False)
 def index():
     return FileResponse(ROOT / "static" / "index.html")
+
+
+@lru_cache(maxsize=3)
+def example_bytes(name):
+    url = f"https://huggingface.co/spaces/Praneeth9392/plant-disease-detection/resolve/main/examples/{name}.jpg"
+    response = httpx.get(url, follow_redirects=True, timeout=15)
+    response.raise_for_status()
+    return response.content
+
+
+@app.get("/api/examples/{name}")
+def example_photo(name: str):
+    if name not in {"apple-scab", "tomato-healthy", "tomato-late-blight"}:
+        raise HTTPException(404)
+    try:
+        return Response(example_bytes(name), media_type="image/jpeg")
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "example_unavailable") from exc
 
 
 @app.get("/api/health")

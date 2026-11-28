@@ -471,8 +471,8 @@ $("subscribe").onclick = async () => {
   } catch (error) { setScanMessage(error.message); }
   finally { $("subscribe").disabled = false; }
 };
-$("photo").onchange = event => {
-  const chosen = event.target.files[0];
+$("photo").onchange = event => choosePhoto(event.target.files[0]);
+function choosePhoto(chosen) {
   clearPhoto();
   if (!chosen) return;
   if (chosen.size > 8*1024*1024) { setStatus("photo-status","photo_too_large"); return; }
@@ -480,10 +480,25 @@ $("photo").onchange = event => {
     setStatus("photo-status","invalid_photo"); return;
   }
   photoFile = chosen;
-  event.target.value = "";
   photoURL = URL.createObjectURL(chosen);
   $("photo-preview").src = photoURL;
   $("photo-preview").hidden = false;
+};
+$("run-example").onclick = async () => {
+  const name = $("example-photo").value;
+  const fieldId = current;
+  $("run-example").disabled = true;
+  try {
+    const response = await fetch("/api/examples/" + name);
+    if (!response.ok) throw new Error();
+    const blob = await response.blob();
+    if (current !== fieldId) return;
+    $("crop").value = name.split("-")[0];
+    $("part").value = "leaf";
+    choosePhoto(new File([blob],name + ".jpg",{type:"image/jpeg"}));
+    await $("diagnose").onclick();
+  } catch { setStatus("photo-status","generic"); }
+  finally { $("run-example").disabled = false; }
 };
 $("crop").onchange = updatePhotoContext;
 $("part").onchange = updatePhotoContext;

@@ -1,5 +1,6 @@
 const localization = {
   ru: {
+    tryExample:"Проверить модель на примере",exampleHelp:"Выберите размеченное фото. AgroAI отправит его в ту же модель, которая проверяет ваши снимки. Метка указана для сравнения.",appleScab:"Яблоня · парша",healthyTomato:"Томат · здоровый лист",lateBlight:"Томат · фитофтороз",runExample:"Проверить пример",
     language:"Язык", account:"Аккаунт", region:"Узбекистан · Ташкентская область", title:"Мониторинг полей",
     intro:"От спутникового сигнала до осмотра растения.", add:"＋ Новый участок", map:"Карта участков",
     drawHelp:"Для снимков проведите контур на 10–15 м внутри границы.", import:"Импорт GeoJSON", export:"Экспорт",
@@ -39,6 +40,7 @@ const localization = {
     unsubscribed:"Алерты Telegram выключены.", localError:"В браузере недостаточно места для записи."
   },
   uz: {
+    tryExample:"Modelni namunada sinash",exampleHelp:"Belgilangan suratni tanlang. AgroAI uni sizning suratlaringizni tekshiradigan modelga yuboradi. Model javobini berilgan belgi bilan solishtiring.",appleScab:"Olma · kalmaraz",healthyTomato:"Pomidor · sog‘lom barg",lateBlight:"Pomidor · fitoftoroz",runExample:"Namunani tekshirish",
     language:"Til", account:"Hisob", region:"O‘zbekiston · Toshkent viloyati", title:"Dala monitoringi",
     intro:"Sun’iy yo‘ldosh signalidan o‘simlik tekshiruvigacha.", add:"＋ Yangi maydon", map:"Maydonlar xaritasi",
     drawHelp:"Tahlil uchun chegaradan 10–15 m ichkarida kontur chizing.", import:"GeoJSON yuklash", export:"Eksport",

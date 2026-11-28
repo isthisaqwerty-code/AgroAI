@@ -59,6 +59,12 @@
     <section class="card photo-card" id="scout">
       <div class="card-head"><div><h2 data-i="photoTitle">Полевой осмотр</h2><p data-i="photoHelp">Загрузите фото растения и запишите, что увидели.</p></div></div>
       <div class="photo-content">
+        <details><summary data-i="tryExample">Проверить модель на примере</summary>
+          <p data-i="exampleHelp">Выберите размеченное фото. AgroAI отправит его в ту же модель, которая проверяет ваши снимки. Метка указана для сравнения.</p>
+          <select id="example-photo" aria-label="Sample"><option value="apple-scab" data-i="appleScab">Яблоня · парша</option><option value="tomato-healthy" data-i="healthyTomato">Томат · здоровый лист</option><option value="tomato-late-blight" data-i="lateBlight">Томат · фитофтороз</option></select>
+          <button id="run-example" type="button" data-i="runExample">Проверить пример</button>
+          <p><a href="https://huggingface.co/spaces/Praneeth9392/plant-disease-detection/tree/main/examples" target="_blank" rel="noopener">Hugging Face · examples</a></p>
+        </details>
         <div class="pair">
           <label><span data-i="crop">Культура</span><select id="crop"><option value="apple" data-i="apple">Яблоня</option><option value="grape" data-i="grape">Виноград</option><option value="tomato" data-i="tomato">Томат</option><option value="strawberry" data-i="strawberry">Клубника</option></select></label>
           <label><span data-i="part">Часть растения</span><select id="part"><option data-i="leaf" value="leaf">Лист</option><option data-i="fruit" value="fruit">Плод</option><option data-i="stem" value="stem">Стебель / ствол</option></select></label>
