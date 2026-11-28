@@ -104,15 +104,14 @@ def telegram_user(init_data, token):
     return user_id
 
 
-def rest(path, method="GET", data=None, prefer=None):
-    key = setting("SUPABASE_SERVICE_ROLE_KEY")
-    headers = {"apikey": key, "Authorization": f"Bearer {key}"}
-    if prefer:
-        headers["Prefer"] = prefer
-    base = setting("SUPABASE_URL").rstrip("/")
-    response = httpx.request(method, f"{base}/rest/v1/{path}", headers=headers, json=data, timeout=12)
+def alert_store(action, **item):
+    key = setting("SUPABASE_PUBLISHABLE_KEY")
+    url = setting("SUPABASE_URL").rstrip("/") + "/rest/v1/rpc/agroai_alert_worker"
+    response = httpx.post(url, headers={"apikey": key}, json={
+        "secret": setting("AGROAI_CRON_SECRET"), "action": action, "item": item
+    }, timeout=12)
     response.raise_for_status()
-    return response
+    return response.json()
 
 
 def telegram_send(chat_id, message, keyboard=None):
@@ -165,7 +164,7 @@ def config():
         "supabaseUrl": setting("SUPABASE_URL"),
         "supabaseKey": setting("SUPABASE_PUBLISHABLE_KEY"),
         "telegram": bool(setting("TELEGRAM_BOT_TOKEN") and telegram_link
-                         and setting("AGROAI_CRON_SECRET") and setting("SUPABASE_SERVICE_ROLE_KEY")
+                         and setting("AGROAI_CRON_SECRET") and setting("SUPABASE_PUBLISHABLE_KEY")
                          and setting("SUPABASE_URL") and bot_url()),
     }
 
@@ -305,13 +304,10 @@ def subscription(data: Subscription):
     try:
         if data.enabled:
             project(data.geometry)
-            rest("agroai_subscriptions?on_conflict=chat_id,field_id", "POST",
-                 {"chat_id": chat_id, "field_id": data.fieldId, "name": data.name,
-                  "geometry": data.geometry, "language": data.language},
-                 "resolution=merge-duplicates")
+            alert_store("enable", chat_id=chat_id, field_id=data.fieldId, name=data.name,
+                        geometry=data.geometry, language=data.language)
         else:
-            filters = urlencode({"chat_id": f"eq.{chat_id}", "field_id": f"eq.{data.fieldId}"})
-            rest(f"agroai_subscriptions?{filters}", "DELETE")
+            alert_store("disable", chat_id=chat_id, field_id=data.fieldId)
     except (ValueError, TypeError, AttributeError, GEOSException) as exc:
         raise HTTPException(422, "invalid_field") from exc
     except httpx.HTTPError as exc:
@@ -328,7 +324,7 @@ def subscriptions(x_telegram_init_data: str = Header(default="")):
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(403, "open_in_telegram") from exc
     try:
-        rows = rest(f"agroai_subscriptions?chat_id=eq.{chat_id}&select=field_id").json()
+        rows = alert_store("mine", chat_id=chat_id)
     except httpx.HTTPError as exc:
         raise HTTPException(502, "sync_unavailable") from exc
     return {"fields": [row["field_id"] for row in rows]}
@@ -347,7 +343,7 @@ def scheduled_scan(x_agroai_cron_secret: str = Header(default="")):
         raise HTTPException(409, "job_busy")
     try:
         try:
-            rows = rest("agroai_subscriptions?select=*&order=chat_id,field_id").json()
+            rows = alert_store("all")
         except httpx.HTTPError as exc:
             raise HTTPException(502, "sync_unavailable") from exc
         sent, errors = 0, 0
@@ -365,8 +361,7 @@ def scheduled_scan(x_agroai_cron_secret: str = Header(default="")):
                          else "Shu zonadagi o‘simliklarni tekshiring va suratga oling.")
                 telegram_send(row["chat_id"], text,
                               [[{"text": "AgroAI", "web_app": {"url": bot_url()}}]])
-                filters = urlencode({"chat_id": f"eq.{row['chat_id']}", "field_id": f"eq.{row['field_id']}"})
-                rest(f"agroai_subscriptions?{filters}", "PATCH", {"last_alert_date": alert["date"]})
+                alert_store("delivered", chat_id=row["chat_id"], field_id=row["field_id"], date=alert["date"])
                 sent += 1
             except (HTTPException, httpx.HTTPError, RuntimeError, ValueError, KeyError):
                 errors += 1
