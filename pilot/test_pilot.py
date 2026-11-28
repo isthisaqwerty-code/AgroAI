@@ -97,7 +97,7 @@ class IntegrationChecks(unittest.TestCase):
         client = TestClient(app)
         image = io.BytesIO()
         Image.new("RGB", (100, 100), "green").save(image, "PNG")
-        with patch.dict("os.environ", {"YOLO_ENDPOINT": "", "YOLO_MODEL_PATH": ""}):
+        with patch.dict("os.environ", {"YOLO_ENDPOINT": "", "YOLO_MODEL_PATH": "", "AGROAI_LEAF_MODEL_DISABLED":"1"}):
             response = client.post("/api/photo?crop=apple", files={"image": ("x.png", image.getvalue())})
         self.assertEqual(response.json(), {"status": "model_unconfigured", "matches": []})
         bad = client.post("/api/photo?crop=apple", files={"image": ("x.png", b"not an image")})

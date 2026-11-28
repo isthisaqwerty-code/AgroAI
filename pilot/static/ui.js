@@ -283,7 +283,7 @@ function clearPhoto() {
 
 function displayPhotoResult(result) {
   const status = $("photo-status");
-  status.replaceChildren(node("span",t(result.status)));
+  status.replaceChildren(node("span",(result.model ? result.model + " · " : "") + t(result.status)));
   if (result.matches.length) {
     const list = node("ul");
     result.matches.forEach(match => list.append(node("li",`${match.label} · ${Math.round(match.confidence * 100)}%`)));
@@ -497,7 +497,7 @@ $("diagnose").onclick = async () => {
   data.append("image",photoFile);
   try {
     const result = config.photoModel === false ? {status:"model_unconfigured",matches:[]}
-      : await api(`/api/photo?crop=${context[2]}`,{method:"POST",body:data});
+      : await api(`/api/photo?crop=${context[2]}&part=${context[3]}`,{method:"POST",body:data});
     if (!isSame()) return;
     photoResult = result;
     photoResultContext = context;

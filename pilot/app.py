@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from shapely.errors import GEOSException
 from starlette.concurrency import run_in_threadpool
 
+from leaf_model import MODEL_NAME, classify
 from satellite import analyze, project
 
 ROOT = Path(__file__).resolve().parent
@@ -106,8 +107,12 @@ def health():
 
 @app.get("/api/config")
 def config():
+    detector = bool(setting("YOLO_ENDPOINT") or setting("YOLO_MODEL_PATH"))
+    name = "YOLO" if detector else MODEL_NAME if setting("AGROAI_LEAF_MODEL_DISABLED") != "1" else ""
     return {
-        "photoModel": bool(setting("YOLO_ENDPOINT") or setting("YOLO_MODEL_PATH")),
+        "photoModel": bool(name),
+        "photoModelName": name,
+        "photoLeafOnly": name == MODEL_NAME,
         "supabaseUrl": setting("SUPABASE_URL"),
         "supabaseKey": setting("SUPABASE_PUBLISHABLE_KEY"),
         "telegram": bool(setting("TELEGRAM_BOT_TOKEN") and setting("TELEGRAM_WEBHOOK_SECRET")
@@ -162,40 +167,65 @@ def infer(image):
                 for label, conf in zip(result.boxes.cls, result.boxes.conf)]
 
 
-def check_photo(contents, crop):
-    with Image.open(io.BytesIO(contents)) as opened:
-        if opened.format not in ("JPEG", "PNG", "WEBP") or min(opened.size) < 96:
-            raise ValueError("image")
-        image = ImageOps.exif_transpose(opened).convert("RGB")
-        image.thumbnail((1280, 1280))
-    if not config()["photoModel"]:
+class InvalidPhoto(Exception):
+    pass
+
+
+def check_photo(contents, crop, part):
+    try:
+        with Image.open(io.BytesIO(contents)) as opened:
+            if opened.format not in ("JPEG", "PNG", "WEBP") or min(opened.size) < 96:
+                raise InvalidPhoto()
+            image = ImageOps.exif_transpose(opened).convert("RGB")
+            image.thumbnail((1280, 1280))
+    except (ValueError, Image.DecompressionBombError, UnidentifiedImageError, OSError) as exc:
+        raise InvalidPhoto() from exc
+
+    model = config()
+    name = model["photoModelName"]
+    if not model["photoModel"]:
         return {"status": "model_unconfigured", "matches": []}
-    detections = infer(image)
-    valid = {}
-    for row in detections[:25]:
-        label, confidence = str(row["label"])[:120], float(row["confidence"])
-        tokens = label.lower().replace("_", " ").replace("-", " ").split()
-        if crop in tokens and 0.55 <= confidence <= 1:
-            valid[label] = max(valid.get(label, 0), confidence)
-    matches = [{"label": label, "confidence": round(score, 3)}
-               for label, score in sorted(valid.items(), key=lambda row: -row[1])[:4]]
-    return {"status": "matched" if matches else "unknown", "matches": matches}
+    if model["photoLeafOnly"]:
+        if part != "leaf":
+            return {"status": "leaf_only", "matches": [], "model": name}
+        matches = classify(image, crop)
+    else:
+        valid = {}
+        for row in infer(image)[:25]:
+            label, confidence = str(row["label"])[:120], float(row["confidence"])
+            tokens = label.lower().replace("_", " ").replace("-", " ").split()
+            if crop in tokens and 0.55 <= confidence <= 1:
+                valid[label] = max(valid.get(label, 0), confidence)
+        matches = [{"label": label, "confidence": round(score, 3)}
+                   for label, score in sorted(valid.items(), key=lambda row: -row[1])[:4]]
+    return {"status": "matched" if matches else "unknown", "matches": matches, "model": name}
+
+
+photo_requests = threading.BoundedSemaphore(2)
 
 
 @app.post("/api/photo")
-async def photo(image: UploadFile = File(...), crop: str = "apple"):
-    if crop not in {"apple", "grape", "tomato", "strawberry"}:
-        raise HTTPException(422, "invalid_crop")
-    contents = await image.read(PhotoLimit + 1)
-    await image.close()
+async def photo(image: UploadFile = File(...), crop: str = "apple", part: str = "leaf"):
+    try:
+        if crop not in {"apple", "grape", "tomato", "strawberry"}:
+            raise HTTPException(422, "invalid_crop")
+        if part not in {"leaf", "fruit", "stem"}:
+            raise HTTPException(422, "invalid_part")
+        contents = await image.read(PhotoLimit + 1)
+    finally:
+        await image.close()
     if len(contents) > PhotoLimit:
         raise HTTPException(413, "photo_too_large")
+    if not photo_requests.acquire(blocking=False):
+        raise HTTPException(429, "photo_busy")
     try:
-        return await run_in_threadpool(check_photo, contents, crop)
-    except (ValueError, Image.DecompressionBombError, UnidentifiedImageError, OSError) as exc:
+        return await run_in_threadpool(check_photo, contents, crop, part)
+    except InvalidPhoto as exc:
         raise HTTPException(422, "invalid_photo") from exc
     except Exception as exc:
         raise HTTPException(502, "model_unavailable") from exc
+    finally:
+        photo_requests.release()
 
 
 @app.post("/api/telegram/webhook")
