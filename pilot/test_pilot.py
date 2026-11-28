@@ -6,12 +6,13 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
 
+import httpx
 import numpy as np
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from app import app, telegram_user
-from satellite import find_alert, project, summarize
+from satellite import RangeFile, find_alert, project, summarize
 
 FIELD = {
     "type": "Polygon",
@@ -34,6 +35,24 @@ class SatelliteChecks(unittest.TestCase):
         self.assertIsNone(summarize(values, values, clear, inside))
         clear[1] = True
         self.assertEqual(summarize(values, values, clear, inside)["validPixels"], 12)
+
+    def test_cog_seek_and_read_across_http_blocks(self):
+        data = b"abcd" * 80_000
+
+        def serve(request):
+            start, end = map(int, request.headers["Range"].split("=")[1].split("-"))
+            end = min(end, len(data) - 1)
+            return httpx.Response(206, headers={"Content-Range": f"bytes {start}-{end}/{len(data)}"},
+                                  content=data[start:end + 1])
+
+        with httpx.Client(transport=httpx.MockTransport(serve)) as client:
+            remote = RangeFile(client, "https://example.invalid/asset.tif")
+            remote.seek(RangeFile.chunk_size - 3)
+            self.assertEqual(remote.read(7), b"bcdabcd")
+            remote.seek(-3, io.SEEK_END)
+            self.assertEqual(remote.read(8), b"bcd")
+            self.assertEqual(remote.read(), b"")
+            remote.close()
 
     def test_alert_needs_recent_history_and_positive_baseline(self):
         history = [{"date": f"2026-11-{day:02}", "ndvi": ndvi, "ndmi": ndmi}

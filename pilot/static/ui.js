@@ -11,7 +11,8 @@ const node = (tag, value = "", css = "") => {
 const geometry = (west, south, east, north) => ({
   type:"Polygon", coordinates:[[[west,north],[east,north],[east,south],[west,south],[west,north]]]
 });
-const sample = {id:"demo", crop:"apple", geometry:geometry(69.1188,41.2352,69.1246,41.23845), notes:[]};
+const demoBounds = {west:69.1262,south:41.2372,east:69.1288,north:41.2386};
+const sample = {id:"demo", crop:"apple", geometry:geometry(...Object.values(demoBounds)), notes:[]};
 const values = [[.63,.37],[.66,.41],[.64,.38],[.7,.43],[.72,.42],[.71,.39],[.67,.35],[.61,.28]];
 const demoReport = {
   source:"demo", resolution:20,
@@ -21,10 +22,11 @@ const demoReport = {
   })),
   zones: Array.from({length:6}, (_, index) => {
     const col = index % 3, row = Math.floor(index / 3);
-    const west = 69.1188 + col * .0058 / 3, north = 41.23845 - row * .00325 / 2;
-    return {id:`${"AB"[row]}${col + 1}`, geometry:geometry(west,north-.00325/2,west+.0058/3,north)};
+    const dx = (demoBounds.east - demoBounds.west) / 3, dy = (demoBounds.north - demoBounds.south) / 2;
+    const west = demoBounds.west + col * dx, north = demoBounds.north - row * dy;
+    return {id:`${"AB"[row]}${col + 1}`, geometry:geometry(west,north-dy,west+dx,north)};
   }),
-  alert:{zone:"A3", metric:"ndmi", drop:.28, date:"2026-05-10", coordinates:[69.12365,41.23765]}
+  alert:{zone:"A3", metric:"ndmi", drop:.28, date:"2026-05-10", coordinates:[69.12836,41.23825]}
 };
 
 function readLocal(key, fallback) {

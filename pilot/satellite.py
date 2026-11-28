@@ -1,16 +1,20 @@
 """Sentinel-2 L2A zonal statistics from Earth Search cloud-optimized GeoTIFFs."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+from io import SEEK_CUR, SEEK_END, SEEK_SET
 from math import ceil
 from statistics import median
 from urllib.parse import urlparse
+from uuid import uuid4
 
 import httpx
 import numpy as np
 import rasterio
 from pyproj import Transformer
 from rasterio.features import geometry_mask
-from rasterio.transform import from_origin
-from rasterio.warp import Resampling, reproject
+from rasterio.transform import array_bounds, from_origin
+from rasterio.warp import Resampling, reproject, transform_bounds
+from rasterio.windows import Window, from_bounds
 from shapely.geometry import box, mapping, shape
 from shapely.ops import transform
 
@@ -80,15 +84,92 @@ def catalog(bounds, days):
     return [by_date[day] for day in sorted(newest_first)]
 
 
-def read_band(item, name, grid, epsg, dimensions):
+class RangeFile:
+    """Expose a COG as a seekable, HTTPS range-backed file for GDAL."""
+
+    chunk_size = 128 * 1024
+
+    def __init__(self, client, url):
+        self.client = client
+        self.url = url
+        self.position = 0
+        self.size = None
+        self.cache = {}
+        self._chunk(0)
+
+    def _chunk(self, index):
+        if index not in self.cache:
+            start = index * self.chunk_size
+            end = start + self.chunk_size - 1
+            with self.client.stream("GET", self.url, headers={"Range": f"bytes={start}-{end}"}) as response:
+                if response.status_code != 206:
+                    raise OSError("COG server did not return a byte range.")
+                interval, size = response.headers["Content-Range"].split("/")
+                self.size = int(size)
+                expected = f"bytes {start}-{min(end, self.size - 1)}"
+                if interval != expected:
+                    raise OSError("COG server returned a different range.")
+                block = response.read()
+                if len(block) != min(end + 1, self.size) - start:
+                    raise OSError("COG server returned an incomplete range.")
+                self.cache[index] = block
+        return self.cache[index]
+
+    def seek(self, offset, whence=SEEK_SET):
+        bases = {SEEK_SET: 0, SEEK_CUR: self.position, SEEK_END: self.size}
+        self.position = bases[whence] + offset
+        if self.position < 0:
+            raise OSError("Negative file position.")
+        return self.position
+
+    def tell(self):
+        return self.position
+
+    def read(self, length=-1):
+        remaining = self.size - self.position
+        length = remaining if length < 0 else min(remaining, length)
+        if length > (8 << 20):
+            raise OSError("Unexpectedly large COG read.")
+        result = bytearray()
+        while length > 0:
+            index, offset = divmod(self.position, self.chunk_size)
+            chunk = self._chunk(index)
+            part = chunk[offset:offset + length]
+            if not part:
+                raise OSError("Truncated COG range.")
+            result.extend(part)
+            self.position += len(part)
+            length -= len(part)
+        return bytes(result)
+
+    def close(self):
+        self.cache.clear()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        self.close()
+
+
+def read_band(client, item, name, grid, epsg, dimensions):
     asset = item["assets"][name]
     url = asset["href"]
     parsed = urlparse(url)
     if parsed.scheme != "https" or parsed.netloc not in COG_HOSTS:
         raise ValueError("asset host")
     values = np.full(dimensions, np.nan, dtype="float32")
-    with rasterio.open(url) as source:
-        reproject(rasterio.band(source, 1), values, dst_transform=grid, dst_crs=f"EPSG:{epsg}",
+    destination_crs = f"EPSG:{epsg}"
+    # Read just the windows touched by the destination, including a small alignment margin.
+    with rasterio.open(f"{uuid4().hex}.tif", opener=lambda _path, _mode="rb": RangeFile(client, url)) as source:
+        bounds = transform_bounds(destination_crs, source.crs, *array_bounds(*dimensions, grid))
+        extent = from_bounds(*bounds, transform=source.transform)
+        window = Window(int(extent.col_off) - 2, int(extent.row_off) - 2,
+                        ceil(extent.width) + 5, ceil(extent.height) + 5)
+        window = window.intersection(Window(0, 0, source.width, source.height))
+        reproject(source.read(1, window=window), values,
+                  src_transform=source.window_transform(window), src_crs=source.crs,
+                  dst_transform=grid, dst_crs=destination_crs,
                   src_nodata=source.nodata if source.nodata is not None else 0,
                   dst_nodata=np.nan, resampling=Resampling.nearest, num_threads=1)
     if name == "scl":
@@ -159,23 +240,29 @@ def analyze(geometry, days=90):
     history = []
     failed = 0
     scenes = catalog(field.bounds, days)
-    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_TIMEOUT="8",
-                      GDAL_HTTP_MAX_RETRY="0", CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif"):
-        for item in scenes:
-            try:
-                # Read the quality mask first and skip scenes with weak coverage.
-                scl = read_band(item, "scl", grid, epsg, dimensions)
-                clear = np.isin(scl, (4, 5))
-                if np.count_nonzero(clear & field_mask) / np.count_nonzero(field_mask) < MIN_COVERAGE:
-                    continue
-                red, nir, swir = [read_band(item, name, grid, epsg, dimensions) for name in BANDS[:3]]
-            except (rasterio.errors.RasterioError, ValueError):
-                failed += 1
+    def read_scene(client, item):
+        try:
+            scl = read_band(client, item, "scl", grid, epsg, dimensions)
+            clear = np.isin(scl, (4, 5))
+            if np.count_nonzero(clear & field_mask) / np.count_nonzero(field_mask) < MIN_COVERAGE:
+                return None, False
+            red, nir, swir = [read_band(client, item, name, grid, epsg, dimensions) for name in BANDS[:3]]
+        except (httpx.HTTPError, rasterio.errors.RasterioError, ValueError, OSError, KeyError):
+            return None, True
+        valid = clear & np.isfinite(red) & np.isfinite(nir) & np.isfinite(swir)
+        valid &= (nir + red > 0) & (nir + swir > 0) & (red >= 0) & (nir >= 0) & (swir >= 0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ndvi, ndmi = (nir - red) / (nir + red), (nir - swir) / (nir + swir)
+        return (ndvi, ndmi, valid), False
+
+    with httpx.Client(timeout=9) as client, ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(read_scene, client, item) for item in scenes]
+        for item, future in zip(scenes, futures):
+            measurement, unavailable = future.result()
+            failed += int(unavailable)
+            if measurement is None:
                 continue
-            valid = clear & np.isfinite(red) & np.isfinite(nir) & np.isfinite(swir)
-            valid &= (nir + red > 0) & (nir + swir > 0) & (red >= 0) & (nir >= 0) & (swir >= 0)
-            with np.errstate(divide="ignore", invalid="ignore"):
-                ndvi, ndmi = (nir - red) / (nir + red), (nir - swir) / (nir + swir)
+            ndvi, ndmi, valid = measurement
             totals = summarize(ndvi, ndmi, valid, field_mask)
             if totals is None:
                 continue
