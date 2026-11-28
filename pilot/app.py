@@ -74,7 +74,7 @@ async def connect_telegram():
                 return
             hook = (await client.post(base + "/setWebhook", json={
                 "url": bot_url().rstrip("/") + "/api/telegram/webhook",
-                "secret_token": webhook_secret(), "allowed_updates": ["message"]
+                "secret_token": webhook_secret(), "allowed_updates": ["message", "callback_query"]
             })).json()
             if hook.get("ok"):
                 telegram_link = "https://t.me/" + me["result"]["username"]
@@ -114,9 +114,11 @@ def alert_store(action, **item):
     return response.json()
 
 
-def telegram_send(chat_id, message, keyboard=None):
+def telegram_send(chat_id, message, keyboard=None, reply_to=None):
     token = setting("TELEGRAM_BOT_TOKEN")
     payload = {"chat_id": chat_id, "text": message}
+    if reply_to is not None:
+        payload["reply_parameters"] = {"message_id": reply_to}
     if keyboard:
         payload["reply_markup"] = {"inline_keyboard": keyboard}
     result = httpx.post(f"https://api.telegram.org/bot{token}/sendMessage", json=payload, timeout=10)
@@ -276,20 +278,74 @@ async def photo(image: UploadFile = File(...), crop: str = "apple", part: str = 
         photo_requests.release()
 
 
+CROP_BUTTONS = {"apple": ("Яблоня", "Olma"), "grape": ("Виноград", "Uzum"),
+                "tomato": ("Томат", "Pomidor"), "strawberry": ("Клубника", "Qulupnay")}
+
+
+def chat_photo_result(callback):
+    prompt = callback.get("message") or {}
+    chat = prompt.get("chat", {})
+    crop = callback.get("data", "").removeprefix("leaf:")
+    user = callback.get("from", {})
+    if chat.get("type") != "private" or chat.get("id") != user.get("id") or crop not in CROP_BUTTONS:
+        return
+    uz = user.get("language_code", "").startswith("uz")
+    base = "https://api.telegram.org/bot" + setting("TELEGRAM_BOT_TOKEN")
+    httpx.post(base + "/answerCallbackQuery", json={"callback_query_id": callback["id"]}, timeout=8)
+    photos = prompt.get("reply_to_message", {}).get("photo", [])
+    result = "Отправьте фото листа ещё раз." if not uz else "Barg suratini yana yuboring."
+    if photos and photo_requests.acquire(blocking=False):
+        try:
+            file = httpx.post(base + "/getFile", json={"file_id": photos[-1]["file_id"]}, timeout=10)
+            file.raise_for_status()
+            path = file.json()["result"]["file_path"]
+            with httpx.stream("GET", base.replace("/bot", "/file/bot") + "/" + path, timeout=15) as response:
+                response.raise_for_status()
+                data = bytearray()
+                for chunk in response.iter_bytes():
+                    data.extend(chunk)
+                    if len(data) > PhotoLimit:
+                        raise InvalidPhoto()
+            prediction = check_photo(bytes(data), crop, "leaf")
+            if prediction["matches"]:
+                match = prediction["matches"][0]
+                prefix = "Возможное совпадение" if not uz else "Taxminiy moslik"
+                result = f"{prefix}: {match['label']} ({match['confidence']:.0%})."
+            else:
+                result = ("Уверенного совпадения нет. Снимите один лист крупнее при дневном свете."
+                          if not uz else "Ishonchli moslik topilmadi. Bitta bargni kunduzgi yorug‘likda yaqindan suratga oling.")
+        except Exception:
+            result = "Не удалось проверить фото. Попробуйте ещё раз." if not uz else "Surat tekshirilmadi. Qayta urinib ko‘ring."
+        finally:
+            photo_requests.release()
+    elif photos:
+        telegram_send(chat["id"], "Модель занята. Нажмите на культуру ещё раз." if not uz else "Model band. Ekin tugmasini yana bosing.")
+        return
+    httpx.post(base + "/editMessageText", json={"chat_id": chat["id"], "message_id": prompt["message_id"],
+               "text": result}, timeout=10).raise_for_status()
+
+
 @app.post("/api/telegram/webhook")
 def webhook(update: dict = Body(...), x_telegram_bot_api_secret_token: str = Header(default="")):
     if not safe_match(x_telegram_bot_api_secret_token, webhook_secret()):
         raise HTTPException(403, "forbidden")
+    if update.get("callback_query"):
+        chat_photo_result(update["callback_query"])
+        return {"ok": True}
     message = update.get("message") or {}
     chat = message.get("chat") or {}
     if chat.get("type") != "private" or not bot_url():
         return {"ok": True}
-    if message.get("text", "").split()[:1] == ["/start"]:
-        telegram_send(chat["id"], "Откройте карту AgroAI / AgroAI xaritasini oching",
-                      [[{"text": "AgroAI", "web_app": {"url": bot_url()}}]])
-    elif "photo" in message:
-        telegram_send(chat["id"], "Загрузите фото в AgroAI / Suratni AgroAI ilovasiga yuklang",
-                      [[{"text": "AgroAI", "web_app": {"url": bot_url()}}]])
+    uz = message.get("from", {}).get("language_code", "").startswith("uz")
+    if message.get("photo"):
+        buttons = [{"text": labels[int(uz)], "callback_data": "leaf:" + crop}
+                   for crop, labels in CROP_BUTTONS.items()]
+        telegram_send(chat["id"], "Какое растение на фото?" if not uz else "Suratda qaysi ekin?",
+                      [buttons[:2], buttons[2:]], reply_to=message["message_id"])
+    else:
+        telegram_send(chat["id"], "Отправьте фото одного листа для проверки или откройте карту участка."
+                      if not uz else "Tekshirish uchun bitta barg suratini yuboring yoki maydon xaritasini oching.",
+                      [[{"text": "Карта участка" if not uz else "Maydon xaritasi", "web_app": {"url": bot_url()}}]])
     return {"ok": True}
 
 
