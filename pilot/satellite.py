@@ -161,7 +161,7 @@ def read_band(client, item, name, grid, epsg, dimensions):
     values = np.full(dimensions, np.nan, dtype="float32")
     destination_crs = f"EPSG:{epsg}"
     # Read just the windows touched by the destination, including a small alignment margin.
-    with rasterio.open(f"{uuid4().hex}.tif", opener=lambda _path, _mode="rb": RangeFile(client, url)) as source:
+    with rasterio.open(f"{uuid4().hex}.tif", opener=lambda _path, mode="rb": RangeFile(client, url)) as source:
         bounds = transform_bounds(destination_crs, source.crs, *array_bounds(*dimensions, grid))
         extent = from_bounds(*bounds, transform=source.transform)
         window = Window(int(extent.col_off) - 2, int(extent.row_off) - 2,

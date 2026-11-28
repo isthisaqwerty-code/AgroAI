@@ -10,15 +10,27 @@ import httpx
 import numpy as np
 from fastapi.testclient import TestClient
 from PIL import Image
+from rasterio.io import MemoryFile
+from rasterio.transform import from_origin
 
 from app import app, telegram_user
-from satellite import RangeFile, find_alert, project, summarize
+from satellite import RangeFile, find_alert, project, read_band, summarize
 
 FIELD = {
     "type": "Polygon",
     "coordinates": [[[69.1188, 41.2352], [69.1246, 41.2352], [69.1246, 41.23845],
                      [69.1188, 41.23845], [69.1188, 41.2352]]],
 }
+
+
+def range_transport(data):
+    def serve(request):
+        start, end = map(int, request.headers["Range"].split("=")[1].split("-"))
+        end = min(end, len(data) - 1)
+        return httpx.Response(206, headers={"Content-Range": f"bytes {start}-{end}/{len(data)}"},
+                              content=data[start:end + 1])
+
+    return httpx.MockTransport(serve)
 
 
 class SatelliteChecks(unittest.TestCase):
@@ -39,13 +51,7 @@ class SatelliteChecks(unittest.TestCase):
     def test_cog_seek_and_read_across_http_blocks(self):
         data = b"abcd" * 80_000
 
-        def serve(request):
-            start, end = map(int, request.headers["Range"].split("=")[1].split("-"))
-            end = min(end, len(data) - 1)
-            return httpx.Response(206, headers={"Content-Range": f"bytes {start}-{end}/{len(data)}"},
-                                  content=data[start:end + 1])
-
-        with httpx.Client(transport=httpx.MockTransport(serve)) as client:
+        with httpx.Client(transport=range_transport(data)) as client:
             remote = RangeFile(client, "https://example.invalid/asset.tif")
             remote.seek(RangeFile.chunk_size - 3)
             self.assertEqual(remote.read(7), b"bcdabcd")
@@ -53,6 +59,19 @@ class SatelliteChecks(unittest.TestCase):
             self.assertEqual(remote.read(8), b"bcd")
             self.assertEqual(remote.read(), b"")
             remote.close()
+
+    def test_rasterio_opens_remote_band_and_reads_field_window(self):
+        origin = from_origin(500000, 4569000, 20, 20)
+        band = np.arange(100, dtype="uint8").reshape((10, 10))
+        with MemoryFile() as file:
+            with file.open(driver="GTiff", width=10, height=10, count=1, dtype="uint8",
+                           crs="EPSG:32642", transform=origin, nodata=0) as layer:
+                layer.write(band, 1)
+            asset = file.read()
+        scene = {"assets": {"scl": {"href": "https://sentinel-cogs.s3.us-west-2.amazonaws.com/test.tif"}}}
+        with httpx.Client(transport=range_transport(asset)) as client:
+            result = read_band(client, scene, "scl", from_origin(500020, 4568980, 20, 20), 32642, (4, 4))
+        np.testing.assert_array_equal(result, band[1:5, 1:5])
 
     def test_alert_needs_recent_history_and_positive_baseline(self):
         history = [{"date": f"2026-11-{day:02}", "ndvi": ndvi, "ndmi": ndmi}
