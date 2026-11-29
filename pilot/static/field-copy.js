@@ -39,7 +39,7 @@ Object.assign(localization.uz,{tabPhotoShort:"Surat",mapOptions:"Amallar",report
 Object.assign(localization.ru,{sceneDate:"Дата наблюдения",reconnect:"Повторить",networkDown:"Нет связи с сервером. Проверьте интернет.",invalidReply:"Сервер прислал неполный ответ. Повторите запрос.",slowServer:"Сервер долго отвечает. Попробуйте ещё раз."});
 Object.assign(localization.uz,{sceneDate:"Kuzatuv sanasi",reconnect:"Qayta urinish",networkDown:"Server bilan aloqa yo‘q. Internetni tekshiring.",invalidReply:"Server javobi to‘liq emas. Qayta urinib ko‘ring.",slowServer:"Server javobi kechikdi. Qayta urinib ko‘ring."});
 const monitoringCopy={
-  ha:["га","ga"],mm:["мм","mm"],pixelZone:["Зона измерения · пиксели 20 м","O‘lchov hududi · 20 m piksellar"],inspectZone:["Рекомендуется осмотр","Ko‘rik tavsiya etiladi"],
+  ha:["га","ga"],mm:["мм","mm"],pixelZone:["Зона измерения","O‘lchov hududi"],inspectZone:["Рекомендуется осмотр","Ko‘rik tavsiya etiladi"],
   crossing:["Контур пересекает себя или повторяет отрезок. Отметьте другую точку.","Chegara o‘zini kesmoqda yoki kesma takrorlangan. Boshqa nuqtani tanlang."],
   clearCoverage:["Минимальная доля поля с пригодными пикселями","Maydondagi yaroqli piksellarning eng kam ulushi"],
   airTemp:["Средняя температура","O‘rtacha harorat"],weatherLoading:["Загружаем суточный архив Open-Meteo…","Open-Meteo kunlik arxivi yuklanmoqda…"],

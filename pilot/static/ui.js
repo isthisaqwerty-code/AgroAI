@@ -112,7 +112,7 @@ function render(fit = false) {
   text("photo-field",fieldName(field));
   text("mode",t(report?.source === "demo" ? "demo" : report ? "live" : "pending"));
   text("map-caption",t(activeLayer));
-  text("trend-description",report ? t(report.source === "demo" ? "demoInfo" : "realInfo") : t("noScan"));
+  text("trend-description",report ? t("realInfo")+" "+report.resolution+(language==="ru"?" м":" m") : t("noScan"));
   const history = visibleScenes(report);
   const slider = $("scene-index");
   $("scene-control").hidden = !history.length;

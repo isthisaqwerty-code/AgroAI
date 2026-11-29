@@ -51,15 +51,17 @@ def project(geometry):
     forward = Transformer.from_crs(4326, epsg, always_xy=True).transform
     reverse = Transformer.from_crs(epsg, 4326, always_xy=True).transform
     projected = transform(forward, field)
-    widths = (projected.bounds[2] - projected.bounds[0], projected.bounds[3] - projected.bounds[1])
-    if projected.area < 1600 or projected.area > 10_000_000 or max(widths) > 4500:
+    # Use the oriented rectangle so rotating a 100 km square does not invalidate it.
+    corners = list(projected.minimum_rotated_rectangle.exterior.coords)
+    sides = [((a[0]-b[0])**2 + (a[1]-b[1])**2)**0.5 for a,b in zip(corners,corners[1:])]
+    if projected.area < 1600 or projected.area > 10_000_000_000.01 or max(sides) > 100_000.001:
         raise ValueError("size")
     return field, projected, epsg, reverse
 
 
-def catalog(bounds, days):
+def catalog(field, days, regional=False):
+    bounds = field.bounds
     today = date.today()
-    extent = box(*bounds)
     by_date = {}
     candidates = []
     requested_from = today - timedelta(days=days)
@@ -79,18 +81,36 @@ def catalog(bounds, days):
         properties = item["properties"]
         if properties.get("eo:cloud_cover", 100) > 85 or not all(band in item["assets"] for band in BANDS):
             continue
-        if not shape(item["geometry"]).covers(extent):
+        footprint = shape(item["geometry"])
+        if not footprint.intersects(field):
             continue
         day = properties["datetime"][:10]
-        previous = by_date.get(day)
-        if previous is None or previous["properties"]["eo:cloud_cover"] > properties["eo:cloud_cover"]:
-            by_date[day] = item
-    # Sample across the requested time span, keeping recent observations dense.
-    newest_first = sorted(by_date, reverse=True)
-    if len(newest_first) > 12:
-        older = newest_first[6:]
-        newest_first = newest_first[:6] + [older[round(i * (len(older) - 1) / 5)] for i in range(6)]
-    return [by_date[day] for day in sorted(newest_first)]
+        by_date.setdefault(day, {})[item["id"]] = item
+
+    groups = []
+    for day in sorted(by_date):
+        tiles = sorted(by_date[day].values(), key=lambda i: i["properties"]["eo:cloud_cover"])
+        remaining = field
+        selected = []
+        for tile in tiles:
+            footprint = shape(tile["geometry"])
+            if remaining.intersection(footprint).area <= 0:
+                continue
+            selected.append(tile)
+            # Keep overlapping tiles if still needed to cover another part of the field.
+            remaining = remaining.difference(footprint)
+            if remaining.is_empty:
+                break
+        if selected and remaining.area <= field.area * (1 - MIN_COVERAGE):
+            groups.append(selected)
+    limit = 4 if regional else 12
+    if len(groups) > limit:
+        if regional:
+            groups = [groups[round(i*(len(groups)-1)/(limit-1))] for i in range(limit)]
+        else:
+            older = groups[:-6]
+            groups = [older[round(i*(len(older)-1)/5)] for i in range(6)] + groups[-6:]
+    return groups
 
 
 class RangeFile:
@@ -121,6 +141,8 @@ class RangeFile:
                 block = response.read()
                 if len(block) != min(end + 1, self.size) - start:
                     raise OSError("COG server returned an incomplete range.")
+                if len(self.cache) >= 32:
+                    self.cache.pop(next(iter(self.cache)))
                 self.cache[index] = block
         return self.cache[index]
 
@@ -177,15 +199,19 @@ def read_band(client, item, name, grid, epsg, dimensions):
         return RangeFile(client, url)
 
     # Keep sidecar probes away from the COG reader.
-    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_PAM_ENABLED=False), \
+    with rasterio.Env(GDAL_CACHEMAX=16*1024*1024, GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_PAM_ENABLED=False), \
             rasterio.open(filename, opener=opener) as source:
         bounds = transform_bounds(destination_crs, source.crs, *array_bounds(*dimensions, grid))
         extent = from_bounds(*bounds, transform=source.transform)
         window = Window(int(extent.col_off) - 2, int(extent.row_off) - 2,
                         ceil(extent.width) + 5, ceil(extent.height) + 5)
         window = window.intersection(Window(0, 0, source.width, source.height))
-        reproject(source.read(1, window=window), values,
-                  src_transform=source.window_transform(window), src_crs=source.crs,
+        out_shape = (min(int(window.height), dimensions[0]+8), min(int(window.width), dimensions[1]+8))
+        pixels = source.read(1, window=window, out_shape=out_shape, resampling=Resampling.nearest)
+        local_grid = source.window_transform(window) * rasterio.Affine.scale(
+            window.width / out_shape[1], window.height / out_shape[0])
+        reproject(pixels, values,
+                  src_transform=local_grid, src_crs=source.crs,
                   dst_transform=grid, dst_crs=destination_crs,
                   src_nodata=source.nodata if source.nodata is not None else 0,
                   dst_nodata=np.nan, resampling=Resampling.nearest, num_threads=1)
@@ -231,7 +257,8 @@ def analyze(geometry, days=90):
     if projected.is_empty:
         raise ValueError("size")
     west, south, east, north = projected.bounds
-    resolution = 20  # SWIR and SCL have native 20 m pixels.
+    span = max(north-south, east-west)
+    resolution = next(r for r in (20, 40, 80, 160, 320, 640) if span <= 512*r)
     dimensions = (ceil((north - south) / resolution), ceil((east - west) / resolution))
     grid = from_origin(west, north, resolution, resolution)
     field_mask = geometry_mask([mapping(projected)], dimensions, grid, invert=True)
@@ -259,40 +286,48 @@ def analyze(geometry, days=90):
 
     history = []
     failed = 0
-    scenes = catalog(field.bounds, days)
-    def read_scene(client, item):
-        try:
-            scl = read_band(client, item, "scl", grid, epsg, dimensions)
-            clear = np.isin(scl, (4, 5))
-            if np.count_nonzero(clear & field_mask) / np.count_nonzero(field_mask) < MIN_COVERAGE:
-                return None, False
-            red, nir, swir = [read_band(client, item, name, grid, epsg, dimensions) for name in BANDS[:3]]
-        except (httpx.HTTPError, rasterio.errors.RasterioError, ValueError, OSError, KeyError):
-            return None, True
-        valid = clear & np.isfinite(red) & np.isfinite(nir) & np.isfinite(swir)
-        valid &= (nir + red > 0) & (nir + swir > 0) & (red >= 0) & (nir >= 0) & (swir >= 0)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            ndvi, ndmi = (nir - red) / (nir + red), (nir - swir) / (nir + swir)
-        return (ndvi, ndmi, valid), False
+    scenes = catalog(field, days, regional=resolution > 40)
 
-    with httpx.Client(timeout=9) as client, ThreadPoolExecutor(max_workers=4) as pool:
-        futures = [pool.submit(read_scene, client, item) for item in scenes]
-        for item, future in zip(scenes, futures):
-            measurement, unavailable = future.result()
-            failed += int(unavailable)
-            if measurement is None:
+    def read_day(client, tiles):
+        ndvi = np.full(dimensions, np.nan, dtype="float32")
+        ndmi = np.full_like(ndvi, np.nan)
+        filled = np.zeros(dimensions, dtype=bool)
+        errors = 0
+        for tile in tiles:
+            try:
+                scl = read_band(client, tile, "scl", grid, epsg, dimensions)
+                clear = field_mask & ~filled & np.isin(scl, (4, 5))
+                if not clear.any():
+                    continue
+                red, nir, swir = [read_band(client, tile, name, grid, epsg, dimensions)
+                                  for name in BANDS[:3]]
+            except (httpx.HTTPError, rasterio.errors.RasterioError, rasterio.errors.WindowError,
+                    ValueError, OSError, KeyError):
+                errors += 1
                 continue
-            ndvi, ndmi, valid = measurement
-            totals = summarize(ndvi, ndmi, valid, field_mask)
-            if totals is None:
-                continue
-            day = item["properties"]["datetime"][:10]
-            history.append({"date": day, "scene": item["id"], **totals})
-            for zone, mask in zip(zones, masks):
-                stats = summarize(ndvi, ndmi, valid, mask)
-                if stats:
-                    zone["history"].append({"date": day, **stats})
-    if scenes and failed == len(scenes):
+            valid = clear & np.isfinite(red) & np.isfinite(nir) & np.isfinite(swir)
+            valid &= (nir + red > 0) & (nir + swir > 0) & (red >= 0) & (nir >= 0) & (swir >= 0)
+            np.divide(nir-red, nir+red, out=ndvi, where=valid)
+            np.divide(nir-swir, nir+swir, out=ndmi, where=valid)
+            filled |= valid
+        day = tiles[0]["properties"]["datetime"][:10]
+        total = summarize(ndvi, ndmi, filled, field_mask)
+        local = [summarize(ndvi, ndmi, filled, mask) for mask in masks] if total else []
+        return day, total, local, errors
+
+    with httpx.Client(timeout=15) as client, ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(read_day, client, tiles) for tiles in scenes]
+        all_failed = 0
+        for tiles, future in zip(scenes, futures):
+            day, total, local, errors = future.result()
+            failed += int(errors > 0)
+            all_failed += int(errors == len(tiles))
+            if total:
+                history.append({"date": day, "scene": ", ".join(tile["id"] for tile in tiles), **total})
+                for zone, stats in zip(zones, local):
+                    if stats:
+                        zone["history"].append({"date": day, **stats})
+    if scenes and all_failed == len(scenes):
         raise RuntimeError("Imagery could not be opened.")
     return {"source": "sentinel-2", "resolution": resolution, "history": history, "zones": zones,
             "scenesChecked": len(scenes), "failedScenes": failed,

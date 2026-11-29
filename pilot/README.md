@@ -17,9 +17,9 @@ Open http://127.0.0.1:8000. On Windows activate with `.venv\Scripts\activate`. M
 
 ## Satellite method
 
-- Draw a perimeter roughly 10–15 m inside roads and fences when the shape and size permit. The satellite analysis grid is 20 m to match the SWIR band and scene classification layer.
+- Draw the field perimeter. The backend applies a 10 m interior buffer. The area limit is 10,000 km² and the oriented bounding rectangle can be up to 100 km per side in the local UTM projection. The grid starts at 20 m and doubles its spacing until it fits within 512 by 512 cells. A 100 km axis-aligned square uses a 320 m grid. At regional scale the result is a sampled overview.
 - Earth Search provides Sentinel‑2 L2A assets. The backend reads the field footprint, masks cloud, shadow, water and other excluded SCL classes, and reports NDVI `(B08−B04)/(B08+B04)` and NDMI `(B08−B11)/(B08+B11)`. The guide calls the NIR/SWIR index NDWI. NDMI reflects canopy moisture conditions and cannot measure soil moisture directly.
-- A usable field or zone observation must have at least eight valid pixels and 60% coverage. The backend samples at most 12 available scenes across the selected interval, with denser sampling toward the present. A zone needs four qualifying readings including the latest field observation. A decline of at least 10% from the median of up to six previous positive-baseline readings opens a scouting alert. Zone boundaries are spatial grid intersections, so a zone ID is independent of farm row numbering.
+- A usable field or zone observation must have at least eight valid pixels and 60% coverage. Each observation mosaics intersecting Sentinel‑2 tiles from the same UTC date. The backend samples up to 12 dates for grids at 20–40 m and up to four spread across the available history for coarser grids. A zone needs four qualifying readings including the latest field observation. A decline of at least 10% from the median of up to six previous positive-baseline readings opens a scouting alert. Zone boundaries are spatial grid intersections, so a zone ID is independent of farm row numbering.
 - The starting rule is the guide’s threshold. Seasonal baselines, trained LightGBM/XGBoost ranking, and agronomic validation need field labels. Record the visit outcome before treating a signal as evidence of crop stress.
 
 ## Connect optional services

@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import io
+import json
 import time
 import unittest
 from unittest.mock import patch
@@ -13,8 +14,12 @@ from PIL import Image
 from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
 
+from pyproj import Transformer
+from shapely.geometry import box, mapping
+from shapely.ops import transform
+
 from app import app, telegram_user
-from satellite import RangeFile, find_alert, project, read_band, summarize
+from satellite import analyze, RangeFile, find_alert, project, read_band, summarize
 
 FIELD = {
     "type": "Polygon",
@@ -44,6 +49,35 @@ class SatelliteChecks(unittest.TestCase):
                      [[69, 41], [70, 41], ["70", 42], [69, 41]]]:
             with self.assertRaises(ValueError):
                 project({"type": "Polygon", "coordinates": [ring]})
+
+    def test_region_limit_and_adjacent_tile_mosaic(self):
+        reverse = Transformer.from_crs(32642, 4326, always_xy=True).transform
+
+        def field(width):
+            square = box(450000, 4500000, 450000 + width, 4600000)
+            return json.loads(json.dumps(mapping(transform(reverse, square))))
+
+        geometry = field(100000)
+        self.assertAlmostEqual(project(geometry)[1].area, 1e10, places=2)
+        with self.assertRaises(ValueError):
+            project(field(100001))
+
+        def band(client, item, name, grid, epsg, dimensions):
+            values = np.full(dimensions, np.nan, dtype=np.float32)
+            cut = dimensions[1] // 2
+            # Overlap a strip to exercise deterministic tile ownership.
+            columns = slice(None, cut + 1) if item["id"] == "west" else slice(cut, None)
+            values[:, columns] = {"scl": 4, "nir": .6, "red": .2, "swir16": .3}[name]
+            return values
+
+        tiles = [{"id": name, "properties": {"datetime": "2026-11-20T10:00:00Z"}} for name in ("west", "east")]
+        with patch("satellite.catalog", return_value=[tiles]), patch("satellite.read_band", side_effect=band):
+            report = analyze(geometry, 45)
+        self.assertEqual(report["resolution"], 320)
+        self.assertEqual(len(report["history"]), 1)
+        self.assertEqual(report["history"][0]["coverage"], 1)
+        self.assertEqual(report["history"][0]["ndvi"], .5)
+        self.assertLessEqual(report["history"][0]["validPixels"], 512**2)
 
     def test_coverage_excludes_clouds(self):
         values = np.full((4, 4), 0.5)
