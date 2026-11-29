@@ -77,6 +77,7 @@ def model_bytes():
 @lru_cache(maxsize=1)
 def session():
     import onnxruntime as ort
+    ort.disable_telemetry_events()
 
     options = ort.SessionOptions()
     options.intra_op_num_threads = 1
@@ -94,7 +95,7 @@ def tensor(image):
     return np.ascontiguousarray(pixels.transpose(2, 0, 1)[None])
 
 
-def matches_from_logits(logits, crop):
+def score_logits(logits, crop):
     if logits.shape != (len(LABELS),) or not np.isfinite(logits).all():
         raise RuntimeError("Unexpected leaf model output")
     scores = np.exp(logits - logits.max())
@@ -103,17 +104,25 @@ def matches_from_logits(logits, crop):
     score, runner_score = float(scores[best]), float(scores[runner_up])
     label = LABELS[best]
     if crop not in label.casefold().split() or score < MIN_SCORE or score - runner_score < MIN_MARGIN:
-        return []
-    return [{"label": label, "confidence": round(score, 3)}]
+        return [], round(score, 3) if crop in label.casefold().split() else None
+    return [{"label": label, "confidence": round(score, 3)}], round(score, 3)
 
 
-def classify(image, crop):
+def matches_from_logits(logits, crop):
+    return score_logits(logits, crop)[0]
+
+
+def classify_with_score(image, crop):
     if np.asarray(image.convert("L").resize((64, 64)), dtype=np.float32).std() < 5:
-        return []
+        return [], None
     with load_lock:
         model = session()
     logits, = model.run(["logits"], {"pixel_values": tensor(image)})
-    return matches_from_logits(logits[0], crop)
+    return score_logits(logits[0], crop)
+
+
+def classify(image, crop):
+    return classify_with_score(image, crop)[0]
 
 
 if __name__ == "__main__":

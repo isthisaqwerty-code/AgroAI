@@ -1,7 +1,8 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const text = (id, value) => { $(id).textContent = value; };
+const statusMessages=new Map();
+const text = (id, value) => { statusMessages.delete(id); $(id).textContent = value; };
 const node = (tag, value = "", css = "") => {
   const element = document.createElement(tag);
   element.textContent = value;
@@ -18,10 +19,16 @@ function readLocal(key, fallback) {
 }
 let language = localStorage.getItem("agroai.language") === "uz" ? "uz" : "ru";
 const t = key => localization[language][key] || localization[language].generic;
+function validField(row) {
+  return row && typeof row.id==="string" && row.id!=="demo" && typeof row.name==="string" &&
+    validGeometry(row.geometry) && Array.isArray(row.notes) && row.notes.every(n=>
+      n && typeof n.id==="string" && typeof n.date==="string" && Number.isFinite(Date.parse(n.date)) &&
+      (!n.point || [n.point.lat,n.point.lng].every(Number.isFinite)) &&
+      (!n.matches || (Array.isArray(n.matches) && n.matches.every(m=>typeof m?.label==="string" && Number.isFinite(m.confidence)))));
+}
 function storedFields(key) {
   const rows = readLocal(key, []);
-  return Array.isArray(rows) ? rows.filter(row => row && typeof row.id === "string" &&
-    row.id !== "demo" && typeof row.name === "string" && validGeometry(row.geometry) && Array.isArray(row.notes)) : [];
+  return Array.isArray(rows) ? rows.filter(validField) : [];
 }
 const fields = new Map(storedFields("agroai.fields").map(row => [row.id,row]));
 const reports = new Map();
@@ -30,7 +37,8 @@ const selected = () => current === "demo" ? sample : fields.get(current);
 const fieldName = field => field.id === "demo" ? t("example") : field.name;
 const tg = window.Telegram?.WebApp;
 let config = {}, subscriptions = new Set(), session = null;
-let profile = "";
+let profile = "", localProfile = "";
+const localFieldsKey=()=>localProfile ? "agroai."+localProfile+".fields" : "agroai.fields";
 const profileKey = key => profile ? `agroai.${profile}.${key}` : `agroai.${key}`;
 let photoFile, photoURL, photoResult, photoResultContext, pendingField, drawing, scanMessage;
 let gpsWatch = null, notePoint = null;
@@ -50,14 +58,18 @@ const drawingLayer = L.featureGroup().addTo(map);
 
 function setStatus(id, key, suffix = "") {
   text(id, key ? t(key) + suffix : "");
+  if(key)statusMessages.set(id,{key,suffix});
 }
 
 function persist() {
   try {
+    mergeFields(storedFields(profileKey("fields")));
     localStorage.setItem(profileKey("fields"), JSON.stringify([...fields.values()]));
     localStorage.setItem(profileKey("field"), current);
+    return true;
   } catch {
     setStatus("scan-status", "localError");
+    return false;
   }
 }
 
@@ -77,7 +89,11 @@ function renderLanguage() {
   document.documentElement.lang = language;
   $("language").value = language;
   document.querySelectorAll("[data-i]").forEach(element => { element.textContent = t(element.dataset.i); });
+  for(const [id,{key,suffix}] of statusMessages) $(id).textContent=t(key)+suffix;
   document.title = `AgroAI — ${t("title")}`;
+  for(const [css,key] of [["in","zoomIn"],["out","zoomOut"]]) { const button=document.querySelector(".leaflet-control-zoom-"+css); if(button){button.title=t(key);button.setAttribute("aria-label",t(key));} }
+  $("map").setAttribute("aria-label",t("map"));
+  $("example-photo").setAttribute("aria-label",t("tryExample"));
   updateDrawing();
   render();
   if ($("account-dialog").open) renderAccount();
@@ -85,20 +101,23 @@ function renderLanguage() {
 
 function render(fit = false) {
   const field = selected(), report = reports.get(current);
+  $("journal-sync").hidden=!field.notes?.some(n=>!n.synced);
   $("field").replaceChildren(...[sample,...fields.values()].map(item => new Option(fieldName(item),item.id)));
   $("field").value = current;
   $("reshape").disabled = current === "demo";
+  text("field-area",new Intl.NumberFormat(language,{maximumFractionDigits:3}).format(hectares(field.geometry))+" "+t("ha"));
+  $("zone-key").hidden = !report?.zones?.length;
   text("field-name",fieldName(field));
   text("journal-field",fieldName(field));
   text("photo-field",fieldName(field));
   text("mode",t(report?.source === "demo" ? "demo" : report ? "live" : "pending"));
   text("map-caption",t(activeLayer));
   text("trend-description",report ? t(report.source === "demo" ? "demoInfo" : "realInfo") : t("noScan"));
-  const history = report?.history || [];
+  const history = visibleScenes(report);
   const slider = $("scene-index");
   $("scene-control").hidden = !history.length;
   slider.max = Math.max(0,history.length-1);
-  slider.value = report?.selectedIndex ?? slider.max;
+  slider.value = Math.min(report?.selectedIndex ?? slider.max,Number(slider.max));
   slider.disabled = history.length < 2;
   showMeasurement(history[Number(slider.value)]);
   $("subscribe").textContent = t(subscriptions.has(current) ? "unsubscribe" : "subscribe");
@@ -106,10 +125,19 @@ function render(fit = false) {
   else setStatus("scan-status", "");
   drawMap(field, report, fit);
   drawAlert(report);
-  drawChart(report?.history || [],Boolean(report));
+  drawChart(history);
   displayNotes();
   if (photoResult) displayPhotoResult(photoResult);
 }
+
+function visibleScenes(report) {
+  return (report?.history || []).filter(point=>point.coverage>=Number($("min-cover").value));
+}
+$("min-cover").onchange=()=>{
+  const report=reports.get(current);
+  if (report) delete report.selectedIndex;
+  render();
+};
 
 function showMeasurement(point) {
   text("scene-date",point?.date || "");
@@ -127,7 +155,7 @@ $("scene-index").oninput = event => {
   const report = reports.get(current);
   if (!report) return;
   report.selectedIndex = Number(event.target.value);
-  showMeasurement(report.history[report.selectedIndex]);
+  showMeasurement(visibleScenes(report)[report.selectedIndex]);
 };
 
 function drawMap(field, report, fit) {
@@ -173,42 +201,11 @@ function drawAlert(report) {
     node("p",t("alertText")),node("p",`${alert.date} · ${lat.toFixed(5)}, ${lon.toFixed(5)}`),mapFocus,route,inspect);
 }
 
-function drawChart(history, scanned) {
-  const chart = $("chart"), observations = $("observations");
-  chart.replaceChildren();
+function drawChart(history) {
+  const observations = $("observations");
   observations.replaceChildren();
-  if (!history.length) {
-    chart.append(node("p",t(scanned ? "empty" : "noScan")));
-    return;
-  }
-  const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
-  svg.setAttribute("viewBox","0 0 640 180");
-  svg.setAttribute("role","img");
-  svg.setAttribute("aria-label",`${t("trend")} · NDVI / NDMI`);
-  const add = (tag, attrs, content = "") => {
-    const item = document.createElementNS(svg.namespaceURI,tag);
-    for (const [key,value] of Object.entries(attrs)) item.setAttribute(key,value);
-    item.textContent = content;
-    svg.append(item);
-  };
-  const all = history.flatMap(point => [point.ndvi,point.ndmi]);
-  const min = Math.max(-1,Math.floor((Math.min(...all)-.09)*5)/5);
-  const max = Math.min(1,Math.ceil((Math.max(...all)+.09)*5)/5);
-  const y = n => 145 - 128 * (n-min)/(max-min);
-  const first = Date.parse(history[0].date), last = Date.parse(history.at(-1).date);
-  const x = point => last === first ? 325 : 45 + 550 * ((Date.parse(point.date)-first)/(last-first));
-  for (let tick=0; tick<=4; tick++) {
-    const n = min + (max-min)*tick/4, pos = y(n);
-    add("line",{x1:45,x2:595,y1:pos,y2:pos,stroke:"#dfe4d7"});
-    add("text",{x:40,y:pos+4,fill:"#566456","text-anchor":"end","font-size":12},n.toFixed(2));
-  }
-  for (const [key,color] of [["ndvi","#38754d"],["ndmi","#a97235"]]) {
-    add("polyline",{points:history.map(point => `${x(point)},${y(point[key])}`).join(" "),fill:"none",stroke:color,"stroke-width":2.5});
-    for (const point of history) add("circle",{cx:x(point),cy:y(point[key]),r:3.5,fill:color});
-  }
-  add("text",{x:45,y:169,fill:"#566456","font-size":12},history[0].date);
-  if (last !== first) add("text",{x:595,y:169,fill:"#566456","text-anchor":"end","font-size":12},history.at(-1).date);
-  chart.append(svg);
+  renderTimeline(reports.get(current),history);
+  if (!history.length) return;
   const table = node("table"), head = node("tr");
   [t("date"),"NDVI","NDMI",t("validPixels"),t("coverage")].forEach(label => head.append(node("th",label)));
   table.append(head);
@@ -222,19 +219,13 @@ function drawChart(history, scanned) {
   observations.append(table);
 }
 
-function validGeometry(geo) {
-  if (geo?.type !== "Polygon" || !Array.isArray(geo.coordinates) || !geo.coordinates.length) return false;
-  let size = 0;
-  for (const ring of geo.coordinates) {
-    if (!Array.isArray(ring) || ring.length < 4) return false;
-    size += ring.length;
-    if (!ring.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)
-      && Math.abs(p[0]) <= 180 && p[1] >= -70 && p[1] <= 75)) return false;
-    if (!ring[0].every((n,i) => n === ring.at(-1)[i])) return false;
-    const area = ring.reduce((acc,[x,y],index) => index ? acc + ring[index-1][0]*y - x*ring[index-1][1] : acc,0);
-    if (Math.abs(area) < 1e-10) return false;
-  }
-  return size <= 1500;
+function addVertex(point) {
+  if (!drawing || drawing.points.length >= 1499) return false;
+  const points=drawing.points.map(p=>[p.lng,p.lat]);
+  if (!canExtend(points,[point.lng,point.lat])) {setStatus("drawtext","crossing");return false;}
+  drawing.points.push(point);
+  updateDrawing();
+  return true;
 }
 
 function updateDrawing() {
@@ -291,8 +282,21 @@ async function api(path,options={}) {
     throw new Error(error.name === "TimeoutError" ? "slowServer" : "networkDown");
   }
   let data;
-  try { data = raw ? JSON.parse(raw) : {}; } catch { throw new Error("invalidReply"); }
-  if (!response.ok) throw new Error(typeof data?.detail === "string" ? data.detail : response.status === 429 ? "scan_busy" : "generic");
+  try { data = raw ? JSON.parse(raw) : {}; } catch {
+    if(response.ok) throw new Error("invalidReply");
+  }
+  if (!response.ok) {
+    const loading=path.startsWith("/api/photo?") && response.status===503;
+    const message=loading?"model_loading":data?.detail;
+    const error=new Error(typeof message==="string"?message:response.status===429?"scan_busy":"generic");
+    error.status=response.status;
+    const header=response.headers.get("Retry-After");
+    if(header) {
+      const delay=/^\d+$/.test(header)?Number(header):(Date.parse(header)-Date.now())/1000;
+      if(Number.isFinite(delay))error.retryAfter=Math.max(delay,0);
+    }
+    throw error;
+  }
   return data;
 }
 const post = (path,data) => api(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
@@ -309,8 +313,10 @@ function clearPhoto() {
 }
 
 function displayPhotoResult(result) {
+  statusMessages.delete("photo-status");
   const status = $("photo-status");
   status.replaceChildren(node("span",t(result.status)));
+  if (!result.matches.length && Number.isFinite(result.confidence)) status.append(node("p",t("confidence")+" "+Math.round(result.confidence*100)+"%"));
   if (result.matches.length) {
     const list = node("ul");
     result.matches.forEach(match => list.append(node("li",`${symptomName(match.label)} · ${Math.round(match.confidence * 100)}%`)));
@@ -332,6 +338,11 @@ function displayNotes() {
     const entry = node("div","","note");
     entry.append(node("small",`${note.date.slice(0,10)} · ${t(note.crop)} · ${t(note.part)}${note.zone ? ` · ${note.zone}` : ""}`));
     if (note.point) entry.append(node("small", [note.point.lat,note.point.lng].map(v=>v.toFixed(5)).join(", ")));
+    entry.append(node("small",t(note.synced?"cloudSaved":"localSaved")));
+    if (note.resultStatus==="unknown") {
+      entry.append(node("div",t("unknown")));
+      if(Number.isFinite(note.confidence))entry.append(node("small",t("confidence")+" "+Math.round(note.confidence*100)+"%"));
+    }
     if (note.value) entry.append(node("div",note.value));
     for (const match of note.matches || []) entry.append(node("div",`${symptomName(match.label)} · ${Math.round(match.confidence*100)}%`));
     notes.append(entry);
@@ -352,6 +363,7 @@ function renderAccount(message) {
   const ready = config.supabaseUrl && config.supabaseKey;
   $("login-fields").hidden = !ready || Boolean(session);
   $("sync-actions").hidden = !session;
+  $("guest-choice").hidden = !session || !storedFields(localFieldsKey()).length;
   const status = message || (session ? `${t("signedIn")} ${session.user.email}` : t(ready ? "cloudReady" : "localMode"));
   text("account-status",status);
 }
@@ -368,28 +380,47 @@ function switchProfile(userId = "") {
 
 function mergeFields(remote) {
   for (const row of remote) {
-    if (!row || typeof row.id !== "string" || row.id === "demo" || typeof row.name !== "string"
-      || !validGeometry(row.geometry) || !Array.isArray(row.notes)) continue;
+    if (!validField(row)) throw new Error("invalidReply");
     const local = fields.get(row.id);
     if (!local) {
       fields.set(row.id,row);
       continue;
     }
     const winner = (local.updatedAt || "") >= (row.updatedAt || "") ? local : row;
-    const combined = new Map([...row.notes,...local.notes].map(note => [note.id,note]));
-    fields.set(row.id,{...winner,notes:[...combined.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-100)});
+    const combined = new Map(row.notes.map(note=>[note.id,note]));
+    for (const note of local.notes) {
+      const saved=combined.get(note.id);
+      combined.set(note.id,{...note,synced:note.synced===true || saved?.synced===true});
+    }
+    fields.set(row.id,{...winner,notes:[...combined.values()].sort((a,b)=>a.date.localeCompare(b.date))});
   }
 }
 async function syncState() {
   if (!session) return;
-  const headers = {Authorization:`Bearer ${session.access_token}`};
-  const rows = await supabase("/rest/v1/agroai_state?select=fields",{headers});
-  mergeFields(rows[0]?.fields || []);
-  await supabase("/rest/v1/agroai_state?on_conflict=user_id",{method:"POST",
-    headers:{...headers,Prefer:"resolution=merge-duplicates"},
-    body:JSON.stringify({user_id:session.user.id,fields:[...fields.values()],updated_at:new Date().toISOString()})});
-  persist();
-  render();
+  const owner=session.user.id;
+  const url="/rest/v1/agroai_state";
+  const headers={Authorization:"Bearer "+session.access_token};
+  if($("include-guest").checked)mergeFields(storedFields(localFieldsKey()));
+  for(let attempt=0;attempt<3;attempt++){
+    const rows=await supabase(url+"?select=fields,updated_at",{headers});
+    if(profile!==owner || !Array.isArray(rows))throw new Error("sync_unavailable");
+    mergeFields(rows[0]?.fields || []);
+    const snapshot=Array.from(fields.values(),field=>({...field,notes:field.notes.map(note=>({...note,synced:true}))}));
+    const payload={user_id:owner,fields:snapshot,updated_at:new Date().toISOString()};
+    if(rows.length && Date.parse(payload.updated_at)<=Date.parse(rows[0].updated_at))
+      payload.updated_at=new Date(Date.parse(rows[0].updated_at)+1).toISOString();
+    const path=rows.length?url+"?user_id=eq."+owner+"&updated_at=eq."+encodeURIComponent(rows[0].updated_at):url;
+    try {
+      const changed=await supabase(path,{method:rows.length?"PATCH":"POST",headers:{...headers,Prefer:"return=representation"},
+        body:JSON.stringify(payload)});
+      if(!Array.isArray(changed)||!changed.length)continue;
+      if(profile!==owner)throw new Error("sync_unavailable");
+      mergeFields(changed[0].fields);
+      if(!persist())throw new Error("localError");
+      render();return;
+    } catch(error) {if(error.status!==409)throw error;}
+  }
+  throw new Error("sync_unavailable");
 }
 
 $("language").onchange = event => {
@@ -410,13 +441,12 @@ $("undo").onclick = () => { drawing.points.pop(); updateDrawing(); };
 $("cancel").onclick = finishDrawing;
 map.on("click", event => {
   if (!drawing || drawing.points.length >= 1499) return;
-  drawing.points.push(event.latlng);
-  updateDrawing();
+  addVertex(event.latlng);
 });
 $("finish").onclick = async () => {
   const points = drawing.points.map(point => [point.lng,point.lat].map(n => +n.toFixed(7)));
   const geo = {type:"Polygon",coordinates:[[...points,points[0]]]};
-  if (!validGeometry(geo)) { setScanMessage("invalidGeo"); return; }
+  if (!validGeometry(geo)) { setStatus("drawtext","invalidGeo"); return; }
   if (drawing.editing) {
     if (subscriptions.has(current)) {
       try { await toggleSubscription(false); } catch (error) { setScanMessage(error.message); return; }
@@ -431,19 +461,21 @@ $("finish").onclick = async () => {
 };
 $("import").onclick = () => $("geo-file").click();
 $("geo-file").onchange = async event => {
+  text("map-error","");
   const file = event.target.files[0];
   if (!file) return;
   event.target.value = "";
   try {
     if (file.size > 512000) throw new Error();
     let data = JSON.parse(await file.text());
+    if (!data || data.crs) throw new Error();
     if (data.type === "FeatureCollection" && data.features?.length === 1) data = data.features[0];
     const geo = data.type === "Feature" ? data.geometry : data;
-    if (!validGeometry(geo)) throw new Error();
+    if (!validGeometry(geo) || data.crs || geo.crs) throw new Error();
     finishDrawing();
-    promptField(geo,data.properties?.name || file.name.replace(/\.[^.]+$/,""),
-      ["apple","grape","tomato","strawberry"].includes(data.properties?.crop) ? data.properties.crop : "apple");
-  } catch { setScanMessage("invalidGeo"); }
+    promptField(geo,(typeof data.properties?.name==="string" && data.properties.name) || file.name.replace(/\.[^.]+$/,""),
+      [...$("new-crop").options].some(o=>o.value===data.properties?.crop) ? data.properties.crop : "apple");
+  } catch { setStatus("map-error","invalidGeo"); }
 };
 $("export").onclick = () => {
   const field = selected();
@@ -490,11 +522,23 @@ $("scan").onclick = async () => {
   $("field-report").setAttribute("aria-busy","true");
   setScanMessage("scanLoading");
   try {
-    const report = await post("/api/scan",{geometry:geo,days:Number($("days").value)});
+    const days=Number($("days").value);
+    const end=utcDay(Date.now()), start=utcDay(Date.parse(end)-(days-1)*dayMS);
+    const report = await post("/api/scan",{geometry:geo,days});
     validateReport(report);
+    report.start=start;
+    report.end=end;
     const fieldNow = id === "demo" ? sample : fields.get(id);
     if (fieldNow?.geometry !== geo) return;
+    report.history=report.history.filter(p=>p.date>=start && p.date<=end);
+    report.weatherState="weatherLoading";
     reports.set(id,report);
+    fetchDailyWeather(geo,start,end).then(rows=>{
+      report.weather=rows;
+      report.weatherState=rows.some(row=>row.temp!==null || row.rain!==null)?"":"weatherFail";
+    }).catch(()=>{report.weatherState="weatherFail";}).finally(()=>{
+      if(current===id && reports.get(id)===report) drawChart(visibleScenes(report));
+    });
     if (id === current) {
       setScanMessage(report.history.length ? "scanDone" : "empty",report.history.length
         ? ` · ${report.scenesChecked}${report.failedScenes ? ` · ${t("partial")} ${report.failedScenes}` : ""}` : "");
@@ -528,7 +572,7 @@ $("photo").onchange = event => choosePhoto(event.target.files[0]);
 function choosePhoto(chosen) {
   clearPhoto();
   if (!chosen) return;
-  if (chosen.size > 8*1024*1024) { setStatus("photo-status","photo_too_large"); return; }
+  if (chosen.size > 32*1024*1024) { setStatus("photo-status","sourceLimit"); return; }
   if (!["image/jpeg","image/png","image/webp"].includes(chosen.type)) {
     setStatus("photo-status","invalid_photo"); return;
   }
@@ -542,15 +586,15 @@ $("run-example").onclick = async () => {
   const fieldId = current;
   $("run-example").disabled = true;
   try {
-    const response = await fetch(backendPath("/api/examples/" + name));
-    if (!response.ok) throw new Error();
+    const response = await fetch(backendPath("/api/examples/" + name),{signal:AbortSignal.timeout(45000)});
+    if (!response.ok) throw new Error("example_unavailable");
     const blob = await response.blob();
     if (current !== fieldId) return;
     $("crop").value = name.split("-")[0];
     $("part").value = "leaf";
     choosePhoto(new File([blob],name + ".jpg",{type:"image/jpeg"}));
     await $("diagnose").onclick();
-  } catch { setStatus("photo-status","generic"); }
+  } catch { setStatus("photo-status","example_unavailable"); }
   finally { $("run-example").disabled = false; }
 };
 $("crop").onchange = updatePhotoContext;
@@ -562,11 +606,10 @@ $("diagnose").onclick = async () => {
   const isSame = () => context.every((value,index) => value === [current,photoFile,$("crop").value,$("part").value][index]);
   $("diagnose").disabled = true;
   setStatus("photo-status","photoLoad");
-  const data = new FormData();
-  data.append("image",photoFile);
+
   try {
     const result = config.photoModel === false ? {status:"model_unconfigured",matches:[]}
-      : await api(`/api/photo?crop=${context[2]}&part=${context[3]}`,{method:"POST",body:data});
+      : await diagnoseUpload(context,isSame);
     if (!isSame()) return;
     if (typeof result?.status !== "string" || !Array.isArray(result.matches) ||
       !result.matches.every(m => typeof m?.label === "string" && Number.isFinite(m.confidence))) throw new Error("invalidReply");
@@ -582,15 +625,25 @@ $("save-note").onclick = () => {
   const candidate = photoResultContext?.[0] === current && photoResultContext[2] === crop && photoResultContext[3] === part;
   const result = candidate ? photoResult : null;
   if (!value && !result) { setStatus("photo-status","noteRequired"); return; }
-  const date = new Date().toISOString();
-  field.notes = [...(field.notes || []),{id:crypto.randomUUID(),date,crop,part,value,
-    point:notePoint,zone:null,matches:result?.matches || []}].slice(-100);
-  field.updatedAt = date;
-  $("note").value = "";
-  clearPhoto();
-  persist();
-  render();
-  setStatus("photo-status",current === "demo" ? "demoSaved" : "photoSaved");
+  const date=new Date().toISOString();
+  const id=current==="demo"?crypto.randomUUID():current;
+  const note={id:crypto.randomUUID(),date,crop,part,value,point:notePoint,zone:null,matches:result?.matches||[],resultStatus:result?.status,confidence:result?.confidence,synced:false};
+  const previous=fields.get(id);
+  fields.set(id,{...field,id,name:fieldName(field),notes:[...(field.notes||[]),note],updatedAt:date});
+  const before=current;
+  current=id;
+  if (!persist()) {
+    if(previous)fields.set(id,previous);else fields.delete(id);
+    current=before;setStatus("photo-status","localError");return;
+  }
+  if(before==="demo" && reports.has(before))reports.set(id,reports.get(before));
+  $("note").value="";
+  clearPhoto();render();
+  setStatus("photo-status","localSaved");
+};
+$("journal-sync").onclick=()=>{
+  renderAccount();
+  $("account-dialog").showModal();
 };
 $("account").onclick = () => { renderAccount(); $("account-dialog").showModal(); };
 $("account-form").onsubmit = async event => {
@@ -614,10 +667,10 @@ $("sync").onclick = async () => {
   $("sync").disabled = true;
   $("logout").disabled = true;
   try { await syncState(); renderAccount(t("synced")); }
-  catch { renderAccount(t("sync_unavailable")); }
+  catch (error) { renderAccount(t(error.message)); }
   finally { $("sync").disabled = $("logout").disabled = false; }
 };
-$("logout").onclick = () => { session = null; switchProfile(); renderAccount(); };
+$("logout").onclick = () => { session = null; $("include-guest").checked=false; switchProfile(localProfile); renderAccount(); };
 
 tg?.ready();
 tg?.expand();
@@ -632,8 +685,9 @@ async function connect() {
     config = result;
     if (tg?.initData) {
       const identity = await api("/api/telegram/me",{headers:{"X-Telegram-Init-Data":tg.initData}});
-      switchProfile("telegram-" + identity.id);
-      $("account").hidden = true;
+      localProfile="telegram-" + identity.id;
+      switchProfile(localProfile);
+      $("account").hidden = false;
       $("profile-info").dataset.i = "tgProfile";
       text("profile-info",t("tgProfile"));
     }

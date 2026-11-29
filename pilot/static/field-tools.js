@@ -37,19 +37,12 @@ $("walk").onclick=()=>{
     if(coords.accuracy>15){setStatus("drawtext","gpsWeak");return;}
     const point=L.latLng(coords.latitude,coords.longitude);
     const last=drawing.points.at(-1);
-    if(drawing.points.length<1499 && (!last || point.distanceTo(last)>=5)) drawing.points.push(point);
+    if (last && point.distanceTo(last)<5) return;
+    if (!addVertex(point)) return;
     map.panTo(point);updateDrawing();setStatus("drawtext","walking"," · "+drawing.points.length);
   },()=>{if(drawing===target){navigator.geolocation.clearWatch(gpsWatch);gpsWatch=null;setStatus("drawtext","gpsError");}}, {enableHighAccuracy:true,timeout:20000});
   setStatus("drawtext","walking");
 };
-function inRing(x,y,ring){
-  let inside=false;
-  for(let i=0,j=ring.length-1;i<ring.length;j=i++){
-    const [a,b]=ring[i], [c,d]=ring[j];
-    if((b>y)!==(d>y) && x<(c-a)*(y-b)/(d-b)+a) inside=!inside;
-  }
-  return inside;
-}
 $("locate").onclick=()=>{
   const field=selected(), file=photoFile;
   if(!navigator.geolocation){setStatus("geo-status","gpsError");return;}

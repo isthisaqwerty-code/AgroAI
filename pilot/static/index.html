@@ -12,6 +12,9 @@
 <script defer="" src="/static/vendor/leaflet.js"></script>
 <script defer="" src="/static/locale.js"></script>
 <script defer="" src="/static/field-copy.js"></script>
+<script defer src="/static/geometry.js"></script>
+<script defer src="/static/photo-upload.js"></script>
+<script defer src="/static/history.js"></script>
 <script defer="" src="/static/ui.js"></script>
 </head>
 <body>
@@ -40,6 +43,7 @@
 <section aria-label="AgroAI" class="card map-card" id="plots">
 <div class="card-head"><label><span class="sr-only" data-i="field">Участок</span><select id="field"></select><span class="pill" id="mode">Демо</span></label><details class="fold"><summary data-i="mapOptions"></summary><div class="option-list"><button data-i="reshape" id="reshape">Обвести заново</button><button data-i="layer" id="layer">Сменить подложку</button><button data-i="import" id="import">Импорт GeoJSON</button><button data-i="export" id="export">Экспорт</button><input accept=".json,.geojson,application/geo+json" hidden="" id="geo-file" type="file"/></div></details></div>
 <div class="map-wrap"><div aria-label="Карта Leaflet" id="map"></div><div class="map-caption"><span></span> <span id="map-caption"></span></div></div>
+<div class="map-key"><strong id="field-area"></strong><span id="zone-key" hidden><i></i><span data-i="pixelZone"></span> <i class="inspect-zone"></i><span data-i="inspectZone"></span></span></div><p id="map-error" role="status"></p>
 <div class="drawbar" hidden="" id="drawbar"><p data-i="drawHelp"></p><p id="drawtext"></p><button data-i="walk" id="walk" type="button"></button><button data-i="undo" id="undo">Убрать точку</button><button data-i="cancel" id="cancel">Отмена</button><button class="primary" data-i="finish" id="finish">Замкнуть контур</button></div>
 
 </section>
@@ -58,8 +62,8 @@
 </div>
 <p class="extra" data-i="limitations"></p></section>
 <section class="card extra"><h2 data-i="weather"></h2><button data-i="forecast" id="forecast"></button><p id="weather-out" role="status"></p><small>Open-Meteo</small></section></aside><section class="card trend-card">
-<div class="card-head"><div><h2 data-i="trend">История наблюдений</h2><p id="trend-description"></p></div><div class="legend"><span></span> <b data-i="ndvi"></b> <span></span> <b data-i="ndmi"></b></div></div>
-<div id="chart"></div>
+<div class="card-head"><div><h2 data-i="trend">История наблюдений</h2><p id="trend-description"></p></div><div class="legend"><span></span> <b data-i="ndvi"></b> <span></span> <b data-i="ndmi"></b> <b class="temp-key" data-i="airTemp"></b> <b class="rain-key" data-i="rain"></b></div></div>
+<label class="coverage-filter"><span data-i="clearCoverage"></span><select id="min-cover"><option value=".6">≥60%</option><option value=".8">≥80%</option><option value=".95">≥95%</option></select></label><div id="chart"></div><p id="history-status" role="status"></p>
 <details><summary data-i="scenes">Таблица снимков</summary><div id="observations"></div></details>
 </section></details>
 <div class="lower" hidden="">
@@ -87,7 +91,7 @@
 </details></div>
 </section>
 </div>
-<section class="card extra" hidden="" id="journal"><p id="journal-field"></p><div id="notes"></div></section>
+<section class="card extra" hidden="" id="journal"><p id="journal-field"></p><button id="journal-sync" data-i="sync" hidden></button><div id="notes"></div></section>
 <section class="card extra" hidden="" id="profile"><label><span class="sr-only" data-i="language">Язык</span><select id="language"><option value="ru">Русский</option><option value="uz">O‘zbekcha</option></select></label><p id="profile-info"></p><button data-i="account" id="account"></button> <a data-i="navBot" hidden="" id="bot-link" rel="noopener" target="_blank"></a><footer><span>AgroAI</span><p data-i="footer">Sentinel‑2 L2A · Зоны осмотра рассчитываются по пикселям снимка.</p></footer></section>
 
 </main>
@@ -104,7 +108,7 @@
 <label><span data-i="password">Пароль</span><input autocomplete="current-password" id="password" minlength="8" type="password"/></label>
 <div class="photo-actions"><button data-i="signup" type="submit" value="signup">Регистрация</button><button class="primary" data-i="login" type="submit" value="login">Войти</button></div>
 </div>
-<div class="photo-actions" hidden="" id="sync-actions"><button data-i="sync" id="sync" type="button">Синхронизировать</button><button data-i="logout" id="logout" type="button">Выйти</button></div>
+<div class="photo-actions" hidden="" id="sync-actions"><label id="guest-choice" hidden><input type="checkbox" id="include-guest"><span data-i="guestChoice"></span></label><button data-i="sync" id="sync" type="button">Синхронизировать</button><button data-i="logout" id="logout" type="button">Выйти</button></div>
 <button data-close="account-dialog" data-i="close" type="button">Закрыть</button>
 </form></dialog>
 <script defer="" src="/static/field-tools.js"></script>

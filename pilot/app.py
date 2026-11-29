@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from shapely.errors import GEOSException
 from starlette.concurrency import run_in_threadpool
 
-from leaf_model import MODEL_NAME, classify
+from leaf_model import MODEL_NAME, classify_with_score
 from satellite import analyze, project
 
 ROOT = Path(__file__).resolve().parent
@@ -27,6 +27,7 @@ app = FastAPI(title="AgroAI Field Monitor")
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=r"https://[a-z0-9-]+\.netlify\.app",
+    expose_headers=["Retry-After"],
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type", "X-Telegram-Init-Data"],
 )
@@ -245,7 +246,7 @@ def check_photo(contents, crop, part):
     if model["photoLeafOnly"]:
         if part != "leaf":
             return {"status": "leaf_only", "matches": [], "model": name}
-        matches = classify(image, crop)
+        matches, confidence = classify_with_score(image, crop)
     else:
         valid = {}
         for row in infer(image)[:25]:
@@ -255,7 +256,8 @@ def check_photo(contents, crop, part):
                 valid[label] = max(valid.get(label, 0), confidence)
         matches = [{"label": label, "confidence": round(score, 3)}
                    for label, score in sorted(valid.items(), key=lambda row: -row[1])[:4]]
-    return {"status": "matched" if matches else "unknown", "matches": matches, "model": name}
+        confidence = matches[0]["confidence"] if matches else None
+    return {"confidence": confidence, "status": "matched" if matches else "unknown", "matches": matches, "model": name}
 
 
 photo_requests = threading.BoundedSemaphore(2)
@@ -277,6 +279,11 @@ async def photo(image: UploadFile = File(...), crop: str = "apple", part: str = 
         raise HTTPException(429, "photo_busy")
     try:
         return await run_in_threadpool(check_photo, contents, crop, part)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 503:
+            delay = exc.response.headers.get("Retry-After", "5")
+            raise HTTPException(503, "model_loading", headers={"Retry-After": delay}) from exc
+        raise HTTPException(502, "model_unavailable") from exc
     except InvalidPhoto as exc:
         raise HTTPException(422, "invalid_photo") from exc
     except Exception as exc:

@@ -2,7 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from io import SEEK_CUR, SEEK_END, SEEK_SET
-from math import ceil
+from math import ceil, isfinite
 from statistics import median
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -29,8 +29,17 @@ def project(geometry):
     if not isinstance(geometry, dict) or geometry.get("type") != "Polygon":
         raise ValueError("polygon")
     rings = geometry.get("coordinates")
-    if not isinstance(rings, list) or not rings or sum(map(len, rings)) > 1500:
+    if (not isinstance(rings, list) or not rings or "crs" in geometry
+            or not all(isinstance(r, list) and len(r) >= 4 for r in rings)
+            or sum(map(len, rings)) > 1500):
         raise ValueError("polygon")
+    for ring in rings:
+        if ring[0] != ring[-1] or not all(
+            isinstance(p, list) and len(p) == 2 and
+            all(type(n) in (float, int) and -180 <= n <= 180 and isfinite(n) for n in p)
+            for p in ring
+        ):
+            raise ValueError("coordinates")
     field = shape(geometry)
     if field.is_empty or not field.is_valid or field.has_z:
         raise ValueError("polygon")

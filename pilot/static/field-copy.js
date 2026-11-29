@@ -38,3 +38,20 @@ Object.assign(localization.ru,{tabPhotoShort:"Фото",mapOptions:"Действ
 Object.assign(localization.uz,{tabPhotoShort:"Surat",mapOptions:"Amallar",reportTab:"Maydon holati va prognoz",saveVisit:"Kuzatuvni kundalikka yozish"});
 Object.assign(localization.ru,{sceneDate:"Дата наблюдения",reconnect:"Повторить",networkDown:"Нет связи с сервером. Проверьте интернет.",invalidReply:"Сервер прислал неполный ответ. Повторите запрос.",slowServer:"Сервер долго отвечает. Попробуйте ещё раз."});
 Object.assign(localization.uz,{sceneDate:"Kuzatuv sanasi",reconnect:"Qayta urinish",networkDown:"Server bilan aloqa yo‘q. Internetni tekshiring.",invalidReply:"Server javobi to‘liq emas. Qayta urinib ko‘ring.",slowServer:"Server javobi kechikdi. Qayta urinib ko‘ring."});
+const monitoringCopy={
+  ha:["га","ga"],mm:["мм","mm"],pixelZone:["Зона измерения · пиксели 20 м","O‘lchov hududi · 20 m piksellar"],inspectZone:["Рекомендуется осмотр","Ko‘rik tavsiya etiladi"],
+  crossing:["Контур пересекает себя или повторяет отрезок. Отметьте другую точку.","Chegara o‘zini kesmoqda yoki kesma takrorlangan. Boshqa nuqtani tanlang."],
+  clearCoverage:["Минимальная доля поля с пригодными пикселями","Maydondagi yaroqli piksellarning eng kam ulushi"],
+  airTemp:["Средняя температура","O‘rtacha harorat"],weatherLoading:["Загружаем суточный архив Open-Meteo…","Open-Meteo kunlik arxivi yuklanmoqda…"],
+  sourceLimit:["Исходное фото должно быть меньше 32 МБ.","Asl surat 32 MB dan kichik bo‘lishi kerak."],model_loading:["Модель загружается. Попробуйте чуть позже.","Model yuklanmoqda. Birozdan keyin urinib ko‘ring."],
+  modelRetry:["Модель загружается. Повторная попытка","Model yuklanmoqda. Qayta urinish"],confidence:["Уверенность модели","Model ishonch darajasi"],
+  localSaved:["Сохранено на устройстве · ожидает синхронизации","Qurilmada saqlandi · sinxronlash kutilmoqda"],cloudSaved:["Синхронизировано","Sinxronlangan"],
+  guestChoice:["Включить поля и записи, созданные без входа на этом устройстве","Bu qurilmada hisobga kirmasdan kiritilgan maydon va qaydlarni qo‘shish"],
+  invalid_crop:["Выберите поддерживаемую культуру.","Qo‘llab-quvvatlanadigan ekinni tanlang."],invalid_part:["Выберите часть растения.","O‘simlik qismini tanlang."],
+  zoomIn:["Увеличить карту","Xaritani kattalashtirish"],zoomOut:["Уменьшить карту","Xaritani kichraytirish"]
+};
+for(const [key,[ru,uz]] of Object.entries(monitoringCopy)){
+  localization.ru[key]=ru;localization.uz[key]=uz;
+}
+Object.assign(localization.ru,{example_unavailable:"Не удалось загрузить пример. Попробуйте снова.",guestChoice:"Включить местный журнал, созданный до входа в облачный аккаунт"});
+Object.assign(localization.uz,{example_unavailable:"Namuna yuklanmadi. Qayta urinib ko‘ring.",guestChoice:"Bulut hisobiga kirishdan oldin yozilgan mahalliy kundalikni qo‘shish"});

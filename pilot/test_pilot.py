@@ -39,6 +39,12 @@ class SatelliteChecks(unittest.TestCase):
         self.assertEqual(epsg, 32642)
         self.assertGreater(area.area, 100_000)
 
+    def test_rejects_open_ring_and_nonnumeric_coordinates(self):
+        for ring in [[[69, 41], [70, 41], [70, 42], [69, 42]],
+                     [[69, 41], [70, 41], ["70", 42], [69, 41]]]:
+            with self.assertRaises(ValueError):
+                project({"type": "Polygon", "coordinates": [ring]})
+
     def test_coverage_excludes_clouds(self):
         values = np.full((4, 4), 0.5)
         inside = np.full((4, 4), True)
@@ -102,6 +108,15 @@ class IntegrationChecks(unittest.TestCase):
         self.assertEqual(response.json(), {"status": "model_unconfigured", "matches": []})
         bad = client.post("/api/photo?crop=apple", files={"image": ("x.png", b"not an image")})
         self.assertEqual(bad.status_code, 422)
+
+    def test_model_loading_preserves_retry_delay(self):
+        request = httpx.Request("POST", "https://example.invalid/model")
+        response = httpx.Response(503, headers={"Retry-After": "9"}, request=request)
+        with patch("app.check_photo", side_effect=httpx.HTTPStatusError("loading", request=request, response=response)):
+            answer = TestClient(app).post("/api/photo", files={"image": ("leaf.jpg", b"input", "image/jpeg")})
+        self.assertEqual(answer.status_code, 503)
+        self.assertEqual(answer.headers["Retry-After"], "9")
+        self.assertEqual(answer.json()["detail"], "model_loading")
 
     def test_telegram_verifies_signed_id(self):
         values = {"auth_date": str(int(time.time())), "user": '{"id":42}'}
