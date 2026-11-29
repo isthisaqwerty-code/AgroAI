@@ -71,3 +71,13 @@ $("forecast").onclick=async()=>{
   }catch{if(field===selected())setStatus("weather-out","weatherFail");}
   finally{$("forecast").disabled=false;}
 };
+
+const welcome = $("welcome");
+if (language === "uz") {
+  text("welcome-copy","Maydonni sun’iy yo‘ldosh orqali kuzating yoki barg suratini tekshiring.");
+  text("welcome-enter","Maydonlarni ochish");
+}
+if (!location.hash && !tg?.initData && !readLocal("agroai.welcomeSeen",false)) {
+  welcome.showModal();
+  welcome.addEventListener("close",()=>{try{localStorage.setItem("agroai.welcomeSeen","true");}catch{}},{once:true});
+}
