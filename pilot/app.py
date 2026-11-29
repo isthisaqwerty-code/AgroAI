@@ -20,7 +20,8 @@ from shapely.errors import GEOSException
 from starlette.concurrency import run_in_threadpool
 
 from leaf_model import MODEL_NAME, classify_with_score
-from satellite import analyze, project
+from satellite import analyze, preview_tiles, project
+from analysis_tiles import MAX_CELLS, TileError
 
 ROOT = Path(__file__).resolve().parent
 app = FastAPI(title="AgroAI Field Monitor")
@@ -37,8 +38,13 @@ PhotoLimit = 8 * 1024 * 1024
 Image.MAX_IMAGE_PIXELS = 20_000_000
 
 
-class Scan(BaseModel):
+class TileGrid(BaseModel):
     geometry: dict
+    tileMeters: int = Field(0, ge=0, le=25000, strict=True)
+
+
+class Scan(TileGrid):
+    tileIds: list[str] | None = Field(None, min_length=1, max_length=MAX_CELLS)
     days: int = Field(90, ge=15, le=730)
 
 
@@ -180,8 +186,22 @@ def config():
 
 
 @lru_cache(maxsize=24)
-def cached_scan(geometry_json, days, cache_slot):
-    return analyze(json.loads(geometry_json), days)
+def cached_scan(geometry_json, days, cache_slot, tile_meters=0, tile_ids=None):
+    return analyze(json.loads(geometry_json), days, tile_meters, tile_ids)
+
+
+@app.post("/api/tiles")
+def tile_preview(request: TileGrid):
+    if not scans.acquire(blocking=False):
+        raise HTTPException(429, "scan_busy")
+    try:
+        return preview_tiles(request.geometry, request.tileMeters)
+    except TileError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (ValueError, TypeError, AttributeError, GEOSException) as exc:
+        raise HTTPException(422, "invalid_field") from exc
+    finally:
+        scans.release()
 
 
 @app.post("/api/scan")
@@ -189,7 +209,10 @@ def scan(request: Scan):
     if not scans.acquire(blocking=False):
         raise HTTPException(429, "scan_busy")
     try:
-        return cached_scan(json.dumps(request.geometry, sort_keys=True), request.days, int(time.time() // 3600))
+        return cached_scan(json.dumps(request.geometry, sort_keys=True), request.days, int(time.time() // 3600),
+                           request.tileMeters, tuple(sorted(request.tileIds)) if request.tileIds is not None else None)
+    except TileError as exc:
+        raise HTTPException(422, str(exc)) from exc
     except (ValueError, TypeError, AttributeError, GEOSException) as exc:
         raise HTTPException(422, "invalid_field") from exc
     except (httpx.HTTPError, RuntimeError, OSError, KeyError) as exc:

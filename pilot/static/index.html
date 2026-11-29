@@ -15,6 +15,7 @@
 <script defer src="/static/geometry.js"></script>
 <script defer src="/static/photo-upload.js"></script>
 <script defer src="/static/history.js"></script>
+<script defer src="/static/tiles.js"></script>
 <script defer="" src="/static/ui.js"></script>
 </head>
 <body>
@@ -43,6 +44,19 @@
 <section aria-label="AgroAI" class="card map-card" id="plots">
 <div class="card-head"><label><span class="sr-only" data-i="field">Участок</span><select id="field"></select><span class="pill" id="mode">Демо</span></label><details class="fold"><summary data-i="mapOptions"></summary><div class="option-list"><button data-i="reshape" id="reshape">Обвести заново</button><button data-i="layer" id="layer">Сменить подложку</button><button data-i="import" id="import">Импорт GeoJSON</button><button data-i="export" id="export">Экспорт</button><input accept=".json,.geojson,application/geo+json" hidden="" id="geo-file" type="file"/></div></details></div>
 <div class="map-wrap"><div aria-label="Карта Leaflet" id="map"></div><div class="map-caption"><span></span> <span id="map-caption"></span></div></div>
+<details class="fold tile-tools" id="tile-tools"><summary data-i="analysisTiles"></summary>
+<div class="tile-body">
+<label><span data-i="tileEdge"></span><select id="tile-size"><option value="0" data-i="tileAuto"></option></select></label>
+<p id="tile-state" role="status"></p>
+<button type="button" id="tile-retry" hidden data-i="reconnect"></button>
+<div id="tile-actions" hidden>
+<label><span data-i="tileScope"></span><select id="tile-scope"><option value="all" data-i="allTiles"></option><option value="some" data-i="chooseTiles"></option></select></label>
+<label><span data-i="tileInspect"></span><select id="tile-focus"></select></label>
+<button type="button" id="tile-toggle" hidden></button>
+<p id="tile-readout" aria-live="polite"></p>
+<button type="button" id="tile-run" class="primary" data-i="scanTiles"></button>
+<button type="button" id="tile-csv" hidden data-i="tileExport"></button>
+</div></div></details>
 <div class="map-key"><strong id="field-area"></strong><span id="zone-key" hidden><i></i><span data-i="pixelZone"></span> <i class="inspect-zone"></i><span data-i="inspectZone"></span></span></div><p id="map-error" role="status"></p>
 <div class="drawbar" hidden="" id="drawbar"><p data-i="drawHelp"></p><p id="drawtext"></p><button data-i="walk" id="walk" type="button"></button><button data-i="undo" id="undo">Убрать точку</button><button data-i="cancel" id="cancel">Отмена</button><button class="primary" data-i="finish" id="finish">Замкнуть контур</button></div>
 

@@ -11,12 +11,14 @@ import httpx
 import numpy as np
 import rasterio
 from pyproj import Transformer
-from rasterio.features import geometry_mask
+from rasterio.features import rasterize
 from rasterio.transform import array_bounds, from_origin
 from rasterio.warp import Resampling, reproject, transform_bounds
 from rasterio.windows import Window, from_bounds
 from shapely.geometry import box, mapping, shape
-from shapely.ops import transform
+from shapely.ops import transform, unary_union
+
+from analysis_tiles import TileError, make_layout, tile_stats
 
 CATALOG = "https://earth-search.aws.element84.com/v1/search"
 BANDS = ("red", "nir", "swir16", "scl")
@@ -251,38 +253,37 @@ def find_alert(zones, latest_date, threshold=0.1):
     return max(signals, key=lambda alert: alert["drop"], default=None)
 
 
-def analyze(geometry, days=90):
+def preview_tiles(geometry, tile_meters=0):
+    _, projected, _, reverse = project(geometry)
+    layout = make_layout(projected, reverse, tile_meters)
+    return {**layout.summary(), "tiles": layout.records}
+
+
+def analyze(geometry, days=90, tile_meters=0, tile_ids=None):
     field, projected, epsg, reverse = project(geometry)
-    projected = projected.buffer(-10)
-    if projected.is_empty:
-        raise ValueError("size")
-    west, south, east, north = projected.bounds
+    layout = make_layout(projected, reverse, tile_meters)
+    pairs = list(zip(layout.cells, layout.records))
+    if tile_ids is not None:
+        wanted = set(tile_ids)
+        pairs = [(cell, record) for cell, record in pairs if record["id"] in wanted]
+        if not pairs or len(pairs) != len(tile_ids):
+            raise TileError("tile_selection")
+        field = transform(reverse, unary_union([cell for cell, _ in pairs]))
+    west = min(cell.bounds[0] for cell, _ in pairs)
+    south = min(cell.bounds[1] for cell, _ in pairs)
+    east = max(cell.bounds[2] for cell, _ in pairs)
+    north = max(cell.bounds[3] for cell, _ in pairs)
     span = max(north-south, east-west)
     resolution = next(r for r in (20, 40, 80, 160, 320, 640) if span <= 512*r)
     dimensions = (ceil((north - south) / resolution), ceil((east - west) / resolution))
     grid = from_origin(west, north, resolution, resolution)
-    field_mask = geometry_mask([mapping(projected)], dimensions, grid, invert=True)
+    labels = rasterize([(mapping(cell), idx) for idx, (cell, _) in enumerate(pairs, 1)],
+                       out_shape=dimensions, transform=grid, dtype="uint16")
+    field_mask = labels > 0
     if np.count_nonzero(field_mask) < MIN_PIXELS:
         raise ValueError("size")
-    zones, masks = [], []
-    columns = 3 if east - west >= 220 else 2
-    rows = 2
-    for row in range(rows):
-        for col in range(columns):
-            step_x, step_y = (east - west) / columns, (north - south) / rows
-            cell = box(west + col * step_x, north - (row + 1) * step_y,
-                       west + (col + 1) * step_x, north - row * step_y)
-            intersection = projected.intersection(cell)
-            if intersection.is_empty or intersection.area == 0:
-                continue
-            mask = geometry_mask([mapping(intersection)], dimensions, grid, invert=True)
-            if np.count_nonzero(mask) < MIN_PIXELS:
-                continue
-            point = intersection.representative_point()
-            zones.append({"id": f"{chr(65 + row)}{col + 1}", "history": [],
-                          "coordinates": list(reverse(point.x, point.y)),
-                          "geometry": mapping(transform(reverse, intersection))})
-            masks.append(mask)
+    zones = [dict(record, history=[]) for _, record in pairs]
+    pixel_totals = np.bincount(labels.ravel(), minlength=len(zones)+1)
 
     history = []
     failed = 0
@@ -312,7 +313,7 @@ def analyze(geometry, days=90):
             filled |= valid
         day = tiles[0]["properties"]["datetime"][:10]
         total = summarize(ndvi, ndmi, filled, field_mask)
-        local = [summarize(ndvi, ndmi, filled, mask) for mask in masks] if total else []
+        local = tile_stats(labels, pixel_totals, filled, ndvi, ndmi, MIN_PIXELS, MIN_COVERAGE)
         return day, total, local, errors
 
     with httpx.Client(timeout=15) as client, ThreadPoolExecutor(max_workers=4) as pool:
@@ -324,11 +325,12 @@ def analyze(geometry, days=90):
             all_failed += int(errors == len(tiles))
             if total:
                 history.append({"date": day, "scene": ", ".join(tile["id"] for tile in tiles), **total})
-                for zone, stats in zip(zones, local):
-                    if stats:
-                        zone["history"].append({"date": day, **stats})
+            for zone, stats in zip(zones, local):
+                if stats:
+                    zone["history"].append({"date": day, **stats})
     if scenes and all_failed == len(scenes):
         raise RuntimeError("Imagery could not be opened.")
     return {"source": "sentinel-2", "resolution": resolution, "history": history, "zones": zones,
+            **layout.summary(),
             "scenesChecked": len(scenes), "failedScenes": failed,
             "alert": find_alert(zones, history[-1]["date"]) if history else None}

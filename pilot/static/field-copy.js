@@ -55,3 +55,17 @@ for(const [key,[ru,uz]] of Object.entries(monitoringCopy)){
 }
 Object.assign(localization.ru,{example_unavailable:"Не удалось загрузить пример. Попробуйте снова.",guestChoice:"Включить местный журнал, созданный до входа в облачный аккаунт"});
 Object.assign(localization.uz,{example_unavailable:"Namuna yuklanmadi. Qayta urinib ko‘ring.",guestChoice:"Bulut hisobiga kirishdan oldin yozilgan mahalliy kundalikni qo‘shish"});
+for(const [key,ru,uz] of [
+  ["analysisTiles","Тайлы анализа","Tahlil kataklari"],["tileEdge","Сторона тайла","Katak tomoni"],
+  ["tileAuto","Автоматически","Avtomatik"],["tilesLoading","Рассчитываем сетку…","Kataklar hisoblanmoqda…"],
+  ["tilesSelected","Выбрано тайлов","Tanlangan kataklar"],["tileScope","Область анализа","Tahlil hududi"],
+  ["allTiles","Все тайлы","Barcha kataklar"],["chooseTiles","Выбрать на карте","Xaritadan tanlash"],
+  ["tileInspect","Тайл для просмотра","Ko‘riladigan katak"],["tileAdd","Включить этот тайл","Katakni qo‘shish"],
+  ["tileRemove","Исключить этот тайл","Katakni chiqarish"],["scanTiles","Проверить выбранные тайлы","Tanlangan kataklarni tekshirish"],
+  ["tileExport","Скачать данные по тайлам (CSV)","Kataklar ma’lumotini yuklash (CSV)"],
+  ["tilesObserved","С измерениями","O‘lchov mavjud"],
+  ["tilePartial","Есть измерения по отдельным тайлам. Откройте их на карте.","Ayrim kataklar bo‘yicha o‘lchovlar bor. Ularni xaritada oching."],
+  ["tileNoData","Недостаточно пригодных пикселей","Yaroqli piksellar yetarli emas"],
+  ["tile_size","Выберите более крупный тайл для этого поля.","Bu maydon uchun kattaroq katak tanlang."],
+  ["tile_selection","Выберите хотя бы один тайл из текущей сетки.","Joriy to‘rdan kamida bitta katak tanlang."]
+]){localization.ru[key]=ru;localization.uz[key]=uz;}

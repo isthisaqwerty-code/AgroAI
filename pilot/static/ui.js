@@ -123,6 +123,7 @@ function render(fit = false) {
   $("subscribe").textContent = t(subscriptions.has(current) ? "unsubscribe" : "subscribe");
   if (scanMessage) setStatus("scan-status", scanMessage.key, scanMessage.suffix);
   else setStatus("scan-status", "");
+  renderTiles(field,report);
   drawMap(field, report, fit);
   drawAlert(report);
   drawChart(history);
@@ -163,16 +164,7 @@ function drawMap(field, report, fit) {
   const bounds = L.geoJSON(field.geometry, {
     style:{color:"#e1f885",weight:3,fillColor:"#a6cc58",fillOpacity:.23,dashArray:"6 4"}
   }).addTo(overlays).getBounds();
-  for (const zone of report?.zones || []) {
-    const stressed = zone.id === report.alert?.zone;
-    const layer = L.geoJSON(zone.geometry, {interactive:false,style:{
-      color:stressed ? "#ffda7a" : "#d8ecaa",weight:stressed ? 2 : 1,
-      fillColor:stressed ? "#e9ab3f" : "#b5d374", fillOpacity:stressed ? .55 : .12
-    }}).addTo(overlays);
-    const center = zone.coordinates ? L.latLng(zone.coordinates[1],zone.coordinates[0]) : layer.getBounds().getCenter();
-    L.circleMarker(center,{radius:stressed ? 5 : 3,color:"#293927",fillColor:stressed ? "#ffe49b" : "#e3f6b6",
-      fillOpacity:1,weight:1,interactive:false}).bindTooltip(node("span",zone.id),{permanent:true,direction:"center",className:"zone-tooltip"}).addTo(overlays);
-  }
+  drawAnalysisTiles(field, report);
   for (const note of field.notes || []) if (note.point) L.circleMarker([note.point.lat,note.point.lng],{radius:6,color:"#2563eb"}).bindTooltip(node("span",note.date.slice(0,10))).addTo(overlays);
   if (fit) map.fitBounds(bounds,{padding:[24,30],maxZoom:16});
 }
@@ -183,7 +175,7 @@ function drawAlert(report) {
   box.replaceChildren();
   if (!alert) {
     let key = "noScan";
-    if (report) key = !report.history.length ? "empty" : report.zones.some(zone =>
+    if (report) key = !report.history.length ? (report.zones.some(z=>z.history.length) ? "tilePartial" : "empty") : report.zones.some(zone =>
       zone.history?.length >= 4 && zone.history.at(-1).date === report.history.at(-1).date) ? "quiet" : "tooFew";
     box.append(node("strong",t(key)));
     return;
@@ -517,36 +509,44 @@ function validateReport(report) {
 
 $("scan").onclick = async () => {
   const id = current, geo = selected().geometry;
-  if ($("scan").disabled) return;
+  const tileState=tileSettings(geo);
+  if ($("scan").disabled || tileState.loading) return;
+  if (tileState.ids && !tileState.ids.size) {setScanMessage("tile_selection");return;}
+  const revision=tileState.revision;
   $("scan").disabled = true;
+  $("tile-run").disabled=true;
   $("field-report").setAttribute("aria-busy","true");
   setScanMessage("scanLoading");
   try {
     const days=Number($("days").value);
     const end=utcDay(Date.now()), start=utcDay(Date.parse(end)-(days-1)*dayMS);
-    const report = await post("/api/scan",{geometry:geo,days});
+    const report = await post("/api/scan",{geometry:geo,days,tileMeters:tileState.size,
+      tileIds:tileState.ids ? [...tileState.ids] : null});
     validateReport(report);
     report.start=start;
     report.end=end;
     const fieldNow = id === "demo" ? sample : fields.get(id);
-    if (fieldNow?.geometry !== geo) return;
-    report.history=report.history.filter(p=>p.date>=start && p.date<=end);
+    if (fieldNow?.geometry !== geo || tileState.revision!==revision) return;
+    const inPeriod=p=>p.date>=start && p.date<=end;
+    report.history=report.history.filter(inPeriod);
+    for(const zone of report.zones)zone.history=zone.history.filter(inPeriod);
     report.weatherState="weatherLoading";
     reports.set(id,report);
-    fetchDailyWeather(geo,start,end).then(rows=>{
+    const weatherRegion=tileState.ids ? {type:"GeometryCollection",geometries:report.zones.map(z=>z.geometry)} : geo;
+    fetchDailyWeather(weatherRegion,start,end).then(rows=>{
       report.weather=rows;
       report.weatherState=rows.some(row=>row.temp!==null || row.rain!==null)?"":"weatherFail";
     }).catch(()=>{report.weatherState="weatherFail";}).finally(()=>{
       if(current===id && reports.get(id)===report) drawChart(visibleScenes(report));
     });
     if (id === current) {
-      setScanMessage(report.history.length ? "scanDone" : "empty",report.history.length
+      setScanMessage(report.history.length ? "scanDone" : report.zones.some(z=>z.history.length) ? "tilePartial" : "empty",report.history.length
         ? ` · ${report.scenesChecked}${report.failedScenes ? ` · ${t("partial")} ${report.failedScenes}` : ""}` : "");
       render();
     }
   } catch (error) {
-    if (id === current) setScanMessage(error.message);
-  } finally { $("scan").disabled = false; $("field-report").removeAttribute("aria-busy"); }
+    if (id === current && selected().geometry===geo && tileState.revision===revision) setScanMessage(error.message);
+  } finally { $("scan").disabled = false; $("field-report").removeAttribute("aria-busy"); renderTiles(selected(),reports.get(current)); }
 };
 async function toggleSubscription(enabled) {
   if (current === "demo") throw new Error("demoSubscription");
@@ -672,6 +672,7 @@ $("sync").onclick = async () => {
 };
 $("logout").onclick = () => { session = null; $("include-guest").checked=false; switchProfile(localProfile); renderAccount(); };
 
+bindTileControls();
 tg?.ready();
 tg?.expand();
 $("crop").value = selected().crop;

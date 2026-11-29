@@ -16,10 +16,11 @@ from rasterio.transform import from_origin
 
 from pyproj import Transformer
 from shapely.geometry import box, mapping
-from shapely.ops import transform
+from shapely.ops import transform, unary_union
 
-from app import app, telegram_user
-from satellite import analyze, RangeFile, find_alert, project, read_band, summarize
+from app import app, cached_scan, telegram_user
+from analysis_tiles import make_layout
+from satellite import analyze, preview_tiles, RangeFile, find_alert, project, read_band, summarize
 
 FIELD = {
     "type": "Polygon",
@@ -79,6 +80,48 @@ class SatelliteChecks(unittest.TestCase):
         self.assertEqual(report["history"][0]["ndvi"], .5)
         self.assertLessEqual(report["history"][0]["validPixels"], 512**2)
 
+    def test_adaptive_grid_scales_and_respects_holes(self):
+        reverse = Transformer.from_crs(32642, 4326, always_xy=True).transform
+        for length, count, side in [(1000, 4, 500), (10000, 49, 1580), (100000, 400, 5000)]:
+            with self.subTest(length=length):
+                area = box(450000, 4500000, 450000 + length, 4500000 + length)
+                layout = make_layout(area, reverse)
+                self.assertEqual((len(layout.cells), layout.metres), (count, side))
+        area = box(450000, 4500000, 460000, 4510000).difference(box(454000, 4504000, 456000, 4506000))
+        layout = make_layout(area, reverse, 1000)
+        self.assertAlmostEqual(sum(cell.area for cell in layout.cells), area.buffer(-10).area, places=3)
+        self.assertAlmostEqual(unary_union(layout.cells).symmetric_difference(area.buffer(-10)).area, 0, places=4)
+        self.assertEqual(len(set(cell["id"] for cell in layout.records)), len(layout.cells))
+
+    def test_clear_cells_retained_when_field_is_cloudy(self):
+        scene = {"id": "scene", "properties": {"datetime": "2026-11-20T10:00:00Z"}}
+        def band(client, item, name, grid, epsg, dimensions):
+            values = np.full(dimensions, {"scl": 4, "nir": .6, "red": .2, "swir16": .3}[name], dtype=np.float32)
+            if name == "scl":
+                values[:, dimensions[1]//2:] = 9
+            return values
+        with patch("satellite.catalog", return_value=[[scene]]), patch("satellite.read_band", side_effect=band):
+            report = analyze(FIELD, 45, 100)
+        self.assertEqual(report["history"], [])
+        observed = [zone for zone in report["zones"] if zone["history"]]
+        self.assertGreater(len(observed), 0)
+        self.assertLess(len(observed), len(report["zones"]))
+        self.assertTrue(all(z["history"][0]["ndvi"] == .5 for z in observed))
+
+    def test_single_tile_changes_scan_footprint_and_keeps_grid_ids(self):
+        reverse = Transformer.from_crs(32642, 4326, always_xy=True).transform
+        geometry = json.loads(json.dumps(mapping(transform(reverse, box(450000, 4500000, 550000, 4600000)))))
+        preview = preview_tiles(geometry)
+        self.assertEqual(preview["tileCount"], 400)
+        self.assertNotIn(100, preview["availableSizes"])
+        self.assertEqual(preview_tiles(geometry, 10000)["tileCount"], 100)
+        with patch("satellite.catalog", return_value=[]) as catalog:
+            report = analyze(geometry, 45, 0, ["R2C3"])
+        self.assertEqual(report["resolution"], 20)
+        self.assertLess(catalog.call_args.args[0].area, project(geometry)[0].area / 350)
+        self.assertEqual(report["zones"], [dict(preview["tiles"][22], history=[])])
+        self.assertEqual(report["zones"][0]["id"], "R2C3")
+
     def test_coverage_excludes_clouds(self):
         values = np.full((4, 4), 0.5)
         inside = np.full((4, 4), True)
@@ -132,6 +175,28 @@ class IntegrationChecks(unittest.TestCase):
             response = client.post("/api/scan", json={"geometry": FIELD})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"source": "sentinel-2", "history": []})
+
+    def test_tile_endpoints_reject_invalid_selections_and_sizes(self):
+        client = TestClient(app)
+        for size in [False, "100", -1, 11]:
+            self.assertEqual(client.post("/api/tiles", json={"geometry": FIELD, "tileMeters": size}).status_code, 422)
+        for ids in [[], ["missing"], ["R1C1", "R1C1"], [4]]:
+            self.assertEqual(client.post("/api/scan", json={"geometry": FIELD, "tileIds": ids}).status_code, 422)
+        self.assertEqual(client.post("/api/tiles", json={"geometry": {}}).status_code, 422)
+        self.assertEqual(client.post("/api/tiles", json={"geometry": FIELD}).status_code, 200)
+
+    def test_scan_cache_is_scoped_to_selected_tiles(self):
+        client = TestClient(app)
+        cached_scan.cache_clear()
+        try:
+            with patch("satellite.catalog", return_value=[]) as catalog:
+                for ids in [["R1C1"], ["R2C2"], ["R1C1", "R2C2"], ["R2C2", "R1C1"]]:
+                    response = client.post("/api/scan", json={"geometry": FIELD, "days": 45, "tileMeters": 100, "tileIds": ids})
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertEqual(sorted(z["id"] for z in response.json()["zones"]), sorted(ids))
+                self.assertEqual(catalog.call_count, 3)
+        finally:
+            cached_scan.cache_clear()
 
     def test_unconfigured_model_validates_photo_without_predicting(self):
         client = TestClient(app)
