@@ -13,29 +13,18 @@ const geometry = (west, south, east, north) => ({
 });
 const demoBounds = {west:69.1262,south:41.2372,east:69.1288,north:41.2386};
 const sample = {id:"demo", crop:"apple", geometry:geometry(...Object.values(demoBounds)), notes:[]};
-const values = [[.63,.37],[.66,.41],[.64,.38],[.7,.43],[.72,.42],[.71,.39],[.67,.35],[.61,.28]];
-const demoReport = {
-  source:"demo", resolution:20,
-  history:values.map(([ndvi,ndmi], index) => ({
-    date:new Date(Date.UTC(2026, 3, 5 + index * 5)).toISOString().slice(0,10), ndvi, ndmi,
-    validPixels:100 - (index % 4) * 4, coverage:.95 - (index % 4) * .025
-  })),
-  zones: Array.from({length:6}, (_, index) => {
-    const col = index % 3, row = Math.floor(index / 3);
-    const dx = (demoBounds.east - demoBounds.west) / 3, dy = (demoBounds.north - demoBounds.south) / 2;
-    const west = demoBounds.west + col * dx, north = demoBounds.north - row * dy;
-    return {id:`${"AB"[row]}${col + 1}`, geometry:geometry(west,north-dy,west+dx,north)};
-  }),
-  alert:{zone:"A3", metric:"ndmi", drop:.28, date:"2026-05-10", coordinates:[69.12836,41.23825]}
-};
-
 function readLocal(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
 }
 let language = localStorage.getItem("agroai.language") === "uz" ? "uz" : "ru";
 const t = key => localization[language][key] || localization[language].generic;
-const fields = new Map(readLocal("agroai.fields", []).filter(row => row.id !== "demo").map(row => [row.id,row]));
-const reports = new Map([["demo",demoReport]]);
+function storedFields(key) {
+  const rows = readLocal(key, []);
+  return Array.isArray(rows) ? rows.filter(row => row && typeof row.id === "string" &&
+    row.id !== "demo" && typeof row.name === "string" && validGeometry(row.geometry) && Array.isArray(row.notes)) : [];
+}
+const fields = new Map(storedFields("agroai.fields").map(row => [row.id,row]));
+const reports = new Map();
 let current = fields.has(localStorage.getItem("agroai.field")) ? localStorage.getItem("agroai.field") : "demo";
 const selected = () => current === "demo" ? sample : fields.get(current);
 const fieldName = field => field.id === "demo" ? t("example") : field.name;
@@ -105,21 +94,41 @@ function render(fit = false) {
   text("mode",t(report?.source === "demo" ? "demo" : report ? "live" : "pending"));
   text("map-caption",t(activeLayer));
   text("trend-description",report ? t(report.source === "demo" ? "demoInfo" : "realInfo") : t("noScan"));
-  const latest = report?.history.at(-1);
-  $("metrics").replaceChildren(...["ndvi","ndmi"].map(metric => {
-    const block = node("div","","metric");
-    block.append(node("span",t(metric)),node("b",latest ? latest[metric].toFixed(2) : "—"),node("small",metric.toUpperCase()));
-    return block;
-  }));
+  const history = report?.history || [];
+  const slider = $("scene-index");
+  $("scene-control").hidden = !history.length;
+  slider.max = Math.max(0,history.length-1);
+  slider.value = report?.selectedIndex ?? slider.max;
+  slider.disabled = history.length < 2;
+  showMeasurement(history[Number(slider.value)]);
   $("subscribe").textContent = t(subscriptions.has(current) ? "unsubscribe" : "subscribe");
   if (scanMessage) setStatus("scan-status", scanMessage.key, scanMessage.suffix);
   else setStatus("scan-status", "");
   drawMap(field, report, fit);
   drawAlert(report);
-  drawChart(report?.history || []);
+  drawChart(report?.history || [],Boolean(report));
   displayNotes();
   if (photoResult) displayPhotoResult(photoResult);
 }
+
+function showMeasurement(point) {
+  text("scene-date",point?.date || "");
+  $("metrics").hidden = !point;
+  if (!point) return;
+  $("scene-index").setAttribute("aria-valuetext",point.date);
+  $("metrics").replaceChildren(...["ndvi","ndmi"].map(key => {
+    const card = node("div","","metric");
+    card.append(node("span",t(key)),node("b",point[key].toFixed(2)),node("small",key.toUpperCase()));
+    card.style.setProperty("--reading", ((point[key]+1)*50)+"%");
+    return card;
+  }));
+}
+$("scene-index").oninput = event => {
+  const report = reports.get(current);
+  if (!report) return;
+  report.selectedIndex = Number(event.target.value);
+  showMeasurement(report.history[report.selectedIndex]);
+};
 
 function drawMap(field, report, fit) {
   overlays.clearLayers();
@@ -157,19 +166,19 @@ function drawAlert(report) {
   route.target = "_blank";
   route.rel = "noopener noreferrer";
   const mapFocus = node("button",t("mapFocus"));
-  mapFocus.onclick = () => { map.setView([lat,lon],17); $("map").scrollIntoView({block:"nearest"}); };
+  mapFocus.onclick = () => { map.flyTo([lat,lon],17,{animate:!matchMedia("(prefers-reduced-motion: reduce)").matches,duration:0.75}); $("map").scrollIntoView({block:"nearest"}); };
   const inspect = node("a",t("inspect"));
   inspect.href = "#scout";
   box.append(node("strong",`${t("zone")} ${alert.zone} · ${t(alert.metric)} −${Math.round(alert.drop * 100)}%`),
     node("p",t("alertText")),node("p",`${alert.date} · ${lat.toFixed(5)}, ${lon.toFixed(5)}`),mapFocus,route,inspect);
 }
 
-function drawChart(history) {
+function drawChart(history, scanned) {
   const chart = $("chart"), observations = $("observations");
   chart.replaceChildren();
   observations.replaceChildren();
   if (!history.length) {
-    chart.append(node("p",t("empty")));
+    chart.append(node("p",t(scanned ? "empty" : "noScan")));
     return;
   }
   const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
@@ -270,15 +279,20 @@ function setScanMessage(key,suffix = "") {
 }
 
 function backendPath(path) {
-  return location.hostname.endsWith(".netlify.app") ? "https://agroai-field-monitor.onrender.com" + path : path;
+  return path.startsWith("/api/") && location.hostname.endsWith(".netlify.app") ? "https://agroai-field-monitor.onrender.com" + path : path;
 }
 
 async function api(path,options={}) {
-  const response = await fetch(backendPath(path),options);
-  const raw = await response.text();
+  let response, raw;
+  try {
+    response = await fetch(backendPath(path),{signal:AbortSignal.timeout(path === "/api/scan" ? 180000 : 90000),...options});
+    raw = await response.text();
+  } catch (error) {
+    throw new Error(error.name === "TimeoutError" ? "slowServer" : "networkDown");
+  }
   let data;
-  try { data = raw ? JSON.parse(raw) : {}; } catch { throw new Error("generic"); }
-  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "generic");
+  try { data = raw ? JSON.parse(raw) : {}; } catch { throw new Error("invalidReply"); }
+  if (!response.ok) throw new Error(typeof data?.detail === "string" ? data.detail : response.status === 429 ? "scan_busy" : "generic");
   return data;
 }
 const post = (path,data) => api(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
@@ -346,7 +360,7 @@ function switchProfile(userId = "") {
   persist();
   profile = userId;
   fields.clear();
-  for (const row of readLocal(profileKey("fields"), [])) fields.set(row.id, row);
+  for (const row of storedFields(profileKey("fields"))) fields.set(row.id, row);
   for (const id of reports.keys()) if (id !== "demo") reports.delete(id);
   const saved = localStorage.getItem(profileKey("field"));
   pickField(fields.has(saved) ? saved : "demo");
@@ -454,12 +468,30 @@ $("new-name").oninput = () => $("new-name").setCustomValidity("");
 document.querySelectorAll("[data-close]").forEach(button => {
   button.onclick = () => $(button.dataset.close).close();
 });
+function validateReport(report) {
+  const coord = p => Array.isArray(p) && p.length===2 && p.every(Number.isFinite);
+  const observation = p => p && Number.isFinite(Date.parse(p.date)) && ["ndvi","ndmi"].every(k=>Number.isFinite(p[k]) && Math.abs(p[k])<=1) && Number.isInteger(p.validPixels) && Number.isFinite(p.coverage);
+  const polygon = g => validGeometry(g) || (g?.type==="MultiPolygon" && Array.isArray(g.coordinates) &&
+    g.coordinates.length && g.coordinates.every(coordinates=>validGeometry({type:"Polygon",coordinates})));
+  const zone = z => z && typeof z.id==="string" && polygon(z.geometry) && coord(z.coordinates) &&
+    Array.isArray(z.history) && z.history.every(observation);
+  const alert = report?.alert;
+  if (report?.source !== "sentinel-2" || !Array.isArray(report.history) || !report.history.every(observation) ||
+      !Array.isArray(report.zones) || !report.zones.every(zone) || !Number.isInteger(report.scenesChecked) ||
+      (alert && (!coord(alert.coordinates) || !Number.isFinite(alert.drop) || !["ndvi","ndmi"].includes(alert.metric)))) {
+    throw new Error("invalidReply");
+  }
+}
+
 $("scan").onclick = async () => {
   const id = current, geo = selected().geometry;
+  if ($("scan").disabled) return;
   $("scan").disabled = true;
+  $("field-report").setAttribute("aria-busy","true");
   setScanMessage("scanLoading");
   try {
     const report = await post("/api/scan",{geometry:geo,days:Number($("days").value)});
+    validateReport(report);
     const fieldNow = id === "demo" ? sample : fields.get(id);
     if (fieldNow?.geometry !== geo) return;
     reports.set(id,report);
@@ -470,7 +502,7 @@ $("scan").onclick = async () => {
     }
   } catch (error) {
     if (id === current) setScanMessage(error.message);
-  } finally { $("scan").disabled = false; }
+  } finally { $("scan").disabled = false; $("field-report").removeAttribute("aria-busy"); }
 };
 async function toggleSubscription(enabled) {
   if (current === "demo") throw new Error("demoSubscription");
@@ -536,6 +568,8 @@ $("diagnose").onclick = async () => {
     const result = config.photoModel === false ? {status:"model_unconfigured",matches:[]}
       : await api(`/api/photo?crop=${context[2]}&part=${context[3]}`,{method:"POST",body:data});
     if (!isSame()) return;
+    if (typeof result?.status !== "string" || !Array.isArray(result.matches) ||
+      !result.matches.every(m => typeof m?.label === "string" && Number.isFinite(m.confidence))) throw new Error("invalidReply");
     photoResult = result;
     photoResultContext = context;
     displayPhotoResult(result);
@@ -590,23 +624,34 @@ tg?.expand();
 $("crop").value = selected().crop;
 renderLanguage();
 render(true);
-api("/api/config").then(async result => {
-  config = result;
-  if (tg?.initData) {
-    const identity = await api("/api/telegram/me",{headers:{"X-Telegram-Init-Data":tg.initData}});
-    switchProfile("telegram-" + identity.id);
-    $("account").hidden = true;
-    $("profile-info").dataset.i = "tgProfile";
-    text("profile-info",t("tgProfile"));
-  }
-  if (result.telegramBotUrl) {
-    $("bot-link").href = result.telegramBotUrl;
-    $("bot-link").hidden = false;
-  }
-  $("subscribe").hidden = !(result.telegram && tg?.initData);
-  if (result.telegram && tg?.initData) {
-    const response = await api("/api/telegram/subscriptions",{headers:{"X-Telegram-Init-Data":tg.initData}});
-    subscriptions = new Set(response.fields);
-    render();
-  }
-}).catch(() => {});
+async function connect() {
+  $("retry-connect").disabled = true;
+  try {
+    const result = await api("/api/config");
+    if (typeof result?.telegram !== "boolean" || typeof result.photoModel !== "boolean") throw new Error("invalidReply");
+    config = result;
+    if (tg?.initData) {
+      const identity = await api("/api/telegram/me",{headers:{"X-Telegram-Init-Data":tg.initData}});
+      switchProfile("telegram-" + identity.id);
+      $("account").hidden = true;
+      $("profile-info").dataset.i = "tgProfile";
+      text("profile-info",t("tgProfile"));
+    }
+    if (result.telegramBotUrl) {
+      $("bot-link").href = result.telegramBotUrl;
+      $("bot-link").hidden = false;
+    }
+    $("subscribe").hidden = !(result.telegram && tg?.initData);
+    if (result.telegram && tg?.initData) {
+      const response = await api("/api/telegram/subscriptions",{headers:{"X-Telegram-Init-Data":tg.initData}});
+      subscriptions = new Set(response.fields);
+      render();
+    }
+    $("connection").hidden = true;
+  } catch (error) {
+    $("connection").hidden = false;
+    setStatus("connection-message",error.message);
+  } finally { $("retry-connect").disabled = false; }
+}
+$("retry-connect").onclick = connect;
+connect();

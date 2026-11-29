@@ -26,6 +26,7 @@
 <a class="profile-link" data-i="profile" href="#profile"></a></div>
 </header>
 <main>
+<div id="connection" hidden role="status"><span id="connection-message"></span><button id="retry-connect" data-i="reconnect"></button></div>
 <div class="page-head">
 <div>
 
@@ -46,6 +47,7 @@
 </div><details class="fold" hidden="" id="field-report"><summary data-i="reportTab"></summary><aside>
 <section class="card status-card" id="satellite-check">
 <div class="card-head"><div><p class="section-kicker" data-i="watch">СОСТОЯНИЕ УЧАСТКА</p><h2 id="field-name">Сад · Зангиата</h2></div></div>
+<label id="scene-control" hidden><span data-i="sceneDate"></span><output id="scene-date" for="scene-index"></output><input id="scene-index" type="range" min="0" step="1"></label>
 <div class="metrics" id="metrics"></div>
 <div class="alert" id="alert"></div>
 <div class="scan-actions">

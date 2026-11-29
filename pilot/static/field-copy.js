@@ -36,3 +36,5 @@ function symptomName(label) {
 }
 Object.assign(localization.ru,{tabPhotoShort:"Фото",mapOptions:"Действия",reportTab:"Состояние поля и прогноз",saveVisit:"Записать осмотр в журнал"});
 Object.assign(localization.uz,{tabPhotoShort:"Surat",mapOptions:"Amallar",reportTab:"Maydon holati va prognoz",saveVisit:"Kuzatuvni kundalikka yozish"});
+Object.assign(localization.ru,{sceneDate:"Дата наблюдения",reconnect:"Повторить",networkDown:"Нет связи с сервером. Проверьте интернет.",invalidReply:"Сервер прислал неполный ответ. Повторите запрос.",slowServer:"Сервер долго отвечает. Попробуйте ещё раз."});
+Object.assign(localization.uz,{sceneDate:"Kuzatuv sanasi",reconnect:"Qayta urinish",networkDown:"Server bilan aloqa yo‘q. Internetni tekshiring.",invalidReply:"Server javobi to‘liq emas. Qayta urinib ko‘ring.",slowServer:"Server javobi kechikdi. Qayta urinib ko‘ring."});

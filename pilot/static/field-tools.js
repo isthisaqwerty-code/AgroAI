@@ -1,5 +1,6 @@
 "use strict";
 const views = {plots:[".workspace","#field-report"],scout:["#scout"],journal:["#journal"],profile:["#profile"]};
+let fittedField;
 function route() {
   const hash = location.hash.slice(1);
   const view = Object.hasOwn(views,hash) ? hash : "plots";
@@ -15,7 +16,13 @@ function route() {
     if (link.hash === "#" + view) link.setAttribute("aria-current","page");
     else link.removeAttribute("aria-current");
   }
-  if (view === "plots") requestAnimationFrame(()=>map.invalidateSize());
+  if (view === "plots") requestAnimationFrame(()=>{
+    map.invalidateSize();
+    if (fittedField !== current) {
+      drawMap(selected(), reports.get(current), true);
+      fittedField = current;
+    }
+  });
   else finishDrawing();
   window.scrollTo(0,0);
 }
