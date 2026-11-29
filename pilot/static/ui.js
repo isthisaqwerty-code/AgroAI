@@ -269,8 +269,12 @@ function setScanMessage(key,suffix = "") {
   setStatus("scan-status",key,suffix);
 }
 
+function backendPath(path) {
+  return location.hostname.endsWith(".netlify.app") ? "https://agroai-field-monitor.onrender.com" + path : path;
+}
+
 async function api(path,options={}) {
-  const response = await fetch(path,options);
+  const response = await fetch(backendPath(path),options);
   const raw = await response.text();
   let data;
   try { data = raw ? JSON.parse(raw) : {}; } catch { throw new Error("generic"); }
@@ -506,7 +510,7 @@ $("run-example").onclick = async () => {
   const fieldId = current;
   $("run-example").disabled = true;
   try {
-    const response = await fetch("/api/examples/" + name);
+    const response = await fetch(backendPath("/api/examples/" + name));
     if (!response.ok) throw new Error();
     const blob = await response.blob();
     if (current !== fieldId) return;

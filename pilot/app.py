@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlparse
 
 import httpx
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi import Body, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -23,6 +24,12 @@ from satellite import analyze, project
 
 ROOT = Path(__file__).resolve().parent
 app = FastAPI(title="AgroAI Field Monitor")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"https://[a-z0-9-]+\.netlify\.app",
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "X-Telegram-Init-Data"],
+)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 scans = threading.BoundedSemaphore(2)
 PhotoLimit = 8 * 1024 * 1024
