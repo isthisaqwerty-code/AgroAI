@@ -1,0 +1,8 @@
+[build]
+  command = "mkdir -p dist/static && cp -R pilot/static/. dist/static/ && cp pilot/static/index.html dist/index.html"
+  publish = "dist"
+
+[[redirects]]
+  from = "/api/*"
+  to = "https://agroai-field-monitor.onrender.com/api/:splat"
+  status = 200

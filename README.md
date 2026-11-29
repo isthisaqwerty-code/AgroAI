@@ -26,3 +26,7 @@ The public website is a single static `index.html` file (HTML/CSS/vanilla JavaSc
 
 ## Founder
 Independent founder / AI developer, Uzbekistan.
+
+## Field-monitoring pilot
+
+The [AgroAI Field Monitor](pilot/README.md) adds a bilingual Leaflet map, Sentinel‑2 analysis, and a phone-based scouting journal. The pilot runs as a separate web service.
