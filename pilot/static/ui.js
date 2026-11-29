@@ -21,7 +21,7 @@ let language = localStorage.getItem("agroai.language") === "uz" ? "uz" : "ru";
 const t = key => localization[language][key] || localization[language].generic;
 function validField(row) {
   return row && typeof row.id==="string" && row.id!=="demo" && typeof row.name==="string" &&
-    validGeometry(row.geometry) && Array.isArray(row.notes) && row.notes.every(n=>
+    validGeometry(row.geometry) && validMeasurements(row.measurements) && Array.isArray(row.notes) && row.notes.every(n=>
       n && typeof n.id==="string" && typeof n.date==="string" && Number.isFinite(Date.parse(n.date)) &&
       (!n.point || [n.point.lat,n.point.lng].every(Number.isFinite)) &&
       (!n.matches || (Array.isArray(n.matches) && n.matches.every(m=>typeof m?.label==="string" && Number.isFinite(m.confidence)))));
@@ -128,6 +128,8 @@ function render(fit = false) {
   drawAlert(report);
   drawChart(history);
   displayNotes();
+  renderSensor();
+  renderRisk(report);
   if (photoResult) displayPhotoResult(photoResult);
 }
 
@@ -268,7 +270,7 @@ function backendPath(path) {
 async function api(path,options={}) {
   let response, raw;
   try {
-    response = await fetch(backendPath(path),{signal:AbortSignal.timeout(path === "/api/scan" ? 180000 : 90000),...options});
+    response = await fetch(backendPath(path),{signal:AbortSignal.timeout(path === "/api/scan" || path.startsWith("/api/sensor/forecast") ? 180000 : 90000),...options});
     raw = await response.text();
   } catch (error) {
     throw new Error(error.name === "TimeoutError" ? "slowServer" : "networkDown");
@@ -298,6 +300,7 @@ function clearPhoto() {
   photoFile = photoResult = photoResultContext = undefined;
   $("photo").value = "";
   $("photo-preview").hidden = true;
+  $("detection-preview").hidden = true;
   $("photo-preview").removeAttribute("src");
   if (photoURL) URL.revokeObjectURL(photoURL);
   photoURL = undefined;
@@ -305,6 +308,7 @@ function clearPhoto() {
 }
 
 function displayPhotoResult(result) {
+  drawDetections(result);
   statusMessages.delete("photo-status");
   const status = $("photo-status");
   status.replaceChildren(node("span",t(result.status)));
@@ -335,6 +339,7 @@ function displayNotes() {
       entry.append(node("div",t("unknown")));
       if(Number.isFinite(note.confidence))entry.append(node("small",t("confidence")+" "+Math.round(note.confidence*100)+"%"));
     }
+    if (note.reviewOutcome) entry.append(node("small",t("review_"+note.reviewOutcome)));
     if (note.value) entry.append(node("div",note.value));
     for (const match of note.matches || []) entry.append(node("div",`${symptomName(match.label)} · ${Math.round(match.confidence*100)}%`));
     notes.append(entry);
@@ -342,6 +347,8 @@ function displayNotes() {
 }
 
 function updatePhotoContext() {
+  $("detection-preview").hidden=true;
+  $("photo-preview").hidden=!photoURL;
   photoResult = photoResultContext = undefined;
   setStatus("photo-status","");
 }
@@ -384,7 +391,9 @@ function mergeFields(remote) {
       const saved=combined.get(note.id);
       combined.set(note.id,{...note,synced:note.synced===true || saved?.synced===true});
     }
-    fields.set(row.id,{...winner,notes:[...combined.values()].sort((a,b)=>a.date.localeCompare(b.date))});
+    const measurements=new Map((row.measurements||[]).map(m=>[m.id,m]));
+    for(const item of local.measurements||[])measurements.set(item.id,item);
+    fields.set(row.id,{...winner,measurements:[...measurements.values()].sort((a,b)=>a.asOf.localeCompare(b.asOf)).slice(-8),notes:[...combined.values()].sort((a,b)=>a.date.localeCompare(b.date))});
   }
 }
 async function syncState() {
@@ -508,7 +517,7 @@ function validateReport(report) {
 }
 
 $("scan").onclick = async () => {
-  const id = current, geo = selected().geometry;
+  const id = current, geo = selected().geometry, originProfile=profile, originField=selected();
   const tileState=tileSettings(geo);
   if ($("scan").disabled || tileState.loading) return;
   if (tileState.ids && !tileState.ids.size) {setScanMessage("tile_selection");return;}
@@ -538,6 +547,7 @@ $("scan").onclick = async () => {
       report.weatherState=rows.some(row=>row.temp!==null || row.rain!==null)?"":"weatherFail";
     }).catch(()=>{report.weatherState="weatherFail";}).finally(()=>{
       if(current===id && reports.get(id)===report) drawChart(visibleScenes(report));
+      void archiveRisk(originField,report,geo,id,originProfile);
     });
     if (id === current) {
       setScanMessage(report.history.length ? "scanDone" : report.zones.some(z=>z.history.length) ? "tilePartial" : "empty",report.history.length
@@ -624,10 +634,12 @@ $("save-note").onclick = () => {
   const field = selected(), value = $("note").value.trim(), crop = $("crop").value, part = $("part").value;
   const candidate = photoResultContext?.[0] === current && photoResultContext[2] === crop && photoResultContext[3] === part;
   const result = candidate ? photoResult : null;
-  if (!value && !result) { setStatus("photo-status","noteRequired"); return; }
+  if (!value && !result && !$("review-outcome").value) { setStatus("photo-status","noteRequired"); return; }
   const date=new Date().toISOString();
   const id=current==="demo"?crypto.randomUUID():current;
-  const note={id:crypto.randomUUID(),date,crop,part,value,point:notePoint,zone:null,matches:result?.matches||[],resultStatus:result?.status,confidence:result?.confidence,synced:false};
+  const reviewOutcome=$("review-outcome").value;
+  if(reviewOutcome && !notePoint){setStatus("photo-status","reviewNeedsGPS");return;}
+  const note={reviewOutcome:reviewOutcome||undefined,id:crypto.randomUUID(),date,crop,part,value,point:notePoint,zone:null,matches:result?.matches||[],resultStatus:result?.status,confidence:result?.confidence,synced:false};
   const previous=fields.get(id);
   fields.set(id,{...field,id,name:fieldName(field),notes:[...(field.notes||[]),note],updatedAt:date});
   const before=current;
@@ -638,6 +650,7 @@ $("save-note").onclick = () => {
   }
   if(before==="demo" && reports.has(before))reports.set(id,reports.get(before));
   $("note").value="";
+  $("review-outcome").value="";
   clearPhoto();render();
   setStatus("photo-status","localSaved");
 };
@@ -673,6 +686,7 @@ $("sync").onclick = async () => {
 $("logout").onclick = () => { session = null; $("include-guest").checked=false; switchProfile(localProfile); renderAccount(); };
 
 bindTileControls();
+bindAI();
 tg?.ready();
 tg?.expand();
 $("crop").value = selected().crop;

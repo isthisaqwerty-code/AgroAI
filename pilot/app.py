@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import io
 import json
+import math
 import os
 import threading
 import time
@@ -22,6 +23,9 @@ from starlette.concurrency import run_in_threadpool
 from leaf_model import MODEL_NAME, classify_with_score
 from satellite import analyze, preview_tiles, project
 from analysis_tiles import MAX_CELLS, TileError
+from sensor_forecast import forecast as sensor_prediction, SensorError
+from risk_model import features as tile_features, rank as rank_tiles
+from tomato_model import detect as detect_tomato
 
 ROOT = Path(__file__).resolve().parent
 app = FastAPI(title="AgroAI Field Monitor")
@@ -168,12 +172,84 @@ def health():
     return {"ok": True}
 
 
+
+sensor_jobs = threading.BoundedSemaphore(1)
+
+
+@app.post("/api/sensor/forecast")
+async def sensor_forecast(target: str = "Soil_Moisture", units: str = "raw", file: UploadFile = File(...)):
+    if not sensor_jobs.acquire(blocking=False):
+        raise HTTPException(429, "model_busy")
+    try:
+        contents = await file.read(2 * 1024 * 1024 + 1)
+        if len(contents) > 2 * 1024 * 1024:
+            raise HTTPException(413, "sensor_limit")
+        return await run_in_threadpool(sensor_prediction, contents, target, units)
+    except SensorError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (httpx.HTTPError, OSError, RuntimeError) as exc:
+        raise HTTPException(503, "sensor_unavailable", headers={"Retry-After": "15"}) from exc
+    finally:
+        await file.close()
+        sensor_jobs.release()
+
+
+class RiskObservation(BaseModel):
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    ndvi: float = Field(ge=-1, le=1, allow_inf_nan=False)
+    ndmi: float = Field(ge=-1, le=1, allow_inf_nan=False)
+    coverage: float = Field(ge=0, le=1, allow_inf_nan=False)
+
+
+class RiskZone(BaseModel):
+    id: str = Field(max_length=32)
+    history: list[RiskObservation] = Field(max_length=32)
+
+
+class RiskWeather(BaseModel):
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    temp: float | None = Field(default=None, ge=-100, le=70, allow_inf_nan=False)
+    rain: float | None = Field(default=None, ge=0, le=2000, allow_inf_nan=False)
+
+
+class RiskRequest(BaseModel):
+    zones: list[RiskZone] = Field(max_length=MAX_CELLS)
+    crop: str = Field(max_length=32)
+    weather: list[RiskWeather] = Field(default_factory=list, max_length=730)
+
+
+@app.post("/api/risk")
+def risk_report(request: RiskRequest):
+    from datetime import datetime, timezone
+    as_of = datetime.now(timezone.utc).isoformat()
+    zones = [zone.model_dump() for zone in request.zones]
+    weather = [row.model_dump() for row in request.weather]
+    try:
+        result = rank_tiles(zones, request.crop, as_of, weather)
+        result["asOf"] = as_of
+        result["features"] = {zone["id"]: tile_features(zone["history"], request.crop, as_of, weather)
+                              for zone in zones}
+        # JSON has no representation of NaN.
+        result["features"] = {key: [None if isinstance(value, float) and not math.isfinite(value) else value
+                                    for value in row] if row is not None else None
+                              for key, row in result["features"].items()}
+        return result
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(422, "risk_invalid") from exc
+    except (RuntimeError, OSError, ImportError) as exc:
+        raise HTTPException(503, "risk_unavailable") from exc
+
+
 @app.get("/api/config")
 def config():
     detector = bool(setting("YOLO_ENDPOINT") or setting("YOLO_MODEL_PATH"))
     name = "YOLO" if detector else MODEL_NAME if setting("AGROAI_LEAF_MODEL_DISABLED") != "1" else ""
     return {
         "photoModel": bool(name),
+        "tomatoDetector": ((ROOT / "models" / "tomato-yolov8.onnx").is_file()
+                           or (ROOT / "models" / "tomato-yolov8.onnx.part0").is_file()),
+        "sensorForecast": True,
+        "riskLabels": True,
         "telegramBotUrl": telegram_link,
         "photoModelName": name,
         "photoLeafOnly": name == MODEL_NAME,
@@ -263,6 +339,8 @@ def check_photo(contents, crop, part):
         raise InvalidPhoto() from exc
 
     model = config()
+    if crop == "tomato" and part == "leaf" and model["tomatoDetector"]:
+        return detect_tomato(image)
     name = model["photoModelName"]
     if not model["photoModel"]:
         return {"status": "model_unconfigured", "matches": []}

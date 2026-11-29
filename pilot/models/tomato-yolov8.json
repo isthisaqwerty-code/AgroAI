@@ -1,0 +1,12 @@
+{
+  "source": "peachfawn/yolov8-plant-disease-Better",
+  "revision": "371662c5acfd79e31206d6041a99e5257c28c3a5",
+  "format": "ONNX",
+  "task": "detect",
+  "opset": 17,
+  "inputSize": 640,
+  "sha256": "de878af5cdb46c6c0255207281c64d85307af910f83f4256d9379f1f198fee79",
+  "bytes": 44741430,
+  "parts": 4,
+  "evaluation": "Two public tomato examples verified. Independent field evaluation pending."
+}

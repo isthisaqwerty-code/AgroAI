@@ -16,6 +16,7 @@
 <script defer src="/static/photo-upload.js"></script>
 <script defer src="/static/history.js"></script>
 <script defer src="/static/tiles.js"></script>
+<script defer src="/static/ai.js"></script>
 <script defer="" src="/static/ui.js"></script>
 </head>
 <body>
@@ -74,6 +75,7 @@
 <button data-i="subscribe" hidden="" id="subscribe">Включить алерты Telegram</button>
 <p id="scan-status" role="status"></p>
 </div>
+<details class="fold"><summary data-i="riskTitle"></summary><div id="risk-output"></div></details>
 <p class="extra" data-i="limitations"></p></section>
 <section class="card extra"><h2 data-i="weather"></h2><button data-i="forecast" id="forecast"></button><p id="weather-out" role="status"></p><small>Open-Meteo</small></section></aside><section class="card trend-card">
 <div class="card-head"><div><h2 data-i="trend">История наблюдений</h2><p id="trend-description"></p></div><div class="legend"><span></span> <b data-i="ndvi"></b> <span></span> <b data-i="ndmi"></b> <b class="temp-key" data-i="airTemp"></b> <b class="rain-key" data-i="rain"></b></div></div>
@@ -92,12 +94,12 @@
 </div>
 <label class="upload" for="photo"><span aria-hidden="true">＋</span> <span data-i="choose">Выбрать фото · JPG, PNG или WebP</span></label>
 <input accept="image/jpeg,image/png,image/webp" class="sr-only" id="photo" type="file"/>
-<img alt="" hidden="" id="photo-preview"/>
+<img alt="" hidden="" id="photo-preview"/><canvas id="detection-preview" hidden role="img"></canvas>
 <p id="photo-status" role="status"></p>
 
 <div class="photo-actions"><button class="primary" data-i="diagnose" id="diagnose">Проверить фото</button></div>
 
-<details class="fold"><summary data-i="saveVisit"></summary><label><span data-i="notes">Наблюдения</span><textarea id="note" maxlength="500" rows="2"></textarea></label><button data-i="locate" id="locate"></button><p id="geo-status" role="status"></p><button class="primary" data-i="saveNote" id="save-note">Сохранить запись</button></details><details><summary data-i="tryExample">Проверить модель на примере</summary>
+<details class="fold"><summary data-i="saveVisit"></summary><label><span data-i="notes">Наблюдения</span><textarea id="note" maxlength="500" rows="2"></textarea></label><button data-i="locate" id="locate"></button><p id="geo-status" role="status"></p><label><span data-i="reviewLabel"></span><select id="review-outcome"><option value="" data-i="reviewUnknown"></option><option value="healthy" data-i="review_healthy"></option><option value="problem" data-i="review_problem"></option></select></label><p data-i="reviewHelp"></p><button class="primary" data-i="saveNote" id="save-note">Сохранить запись</button></details><details><summary data-i="tryExample">Проверить модель на примере</summary>
 <p data-i="exampleHelp">Выберите размеченное фото. AgroAI отправит его в ту же модель, которая проверяет ваши снимки. Метка указана для сравнения.</p>
 <select aria-label="Sample" id="example-photo"><option data-i="appleScab" value="apple-scab">Яблоня · парша</option><option data-i="healthyTomato" value="tomato-healthy">Томат · здоровый лист</option><option data-i="lateBlight" value="tomato-late-blight">Томат · фитофтороз</option></select>
 <button data-i="runExample" id="run-example" type="button">Проверить пример</button>
@@ -105,8 +107,8 @@
 </details></div>
 </section>
 </div>
-<section class="card extra" hidden="" id="journal"><p id="journal-field"></p><button id="journal-sync" data-i="sync" hidden></button><div id="notes"></div></section>
-<section class="card extra" hidden="" id="profile"><label><span class="sr-only" data-i="language">Язык</span><select id="language"><option value="ru">Русский</option><option value="uz">O‘zbekcha</option></select></label><p id="profile-info"></p><button data-i="account" id="account"></button> <a data-i="navBot" hidden="" id="bot-link" rel="noopener" target="_blank"></a><footer><span>AgroAI</span><p data-i="footer">Sentinel‑2 L2A · Зоны осмотра рассчитываются по пикселям снимка.</p></footer></section>
+<section class="card extra" hidden="" id="journal"><p id="journal-field"></p><button id="journal-sync" data-i="sync" hidden></button><div id="notes"></div><details class="fold"><summary data-i="trainingData"></summary><p data-i="trainingHelp"></p><button id="training-export" data-i="trainingExport"></button></details></section>
+<section class="card extra" hidden="" id="profile"><label><span class="sr-only" data-i="language">Язык</span><select id="language"><option value="ru">Русский</option><option value="uz">O‘zbekcha</option></select></label><details class="fold" id="sensor-tools"><summary data-i="sensorTitle"></summary><p data-i="sensorHelp"></p><label><span data-i="sensorTarget"></span><select id="sensor-target"><option value="Soil_Moisture" data-i="sensorSoil"></option><option value="Humidity" data-i="sensorHumidity"></option></select></label><label><span data-i="sensorUnits"></span><select id="sensor-units"><option value="raw" data-i="sensorUnit_raw"></option><option value="percent" data-i="sensorUnit_percent"></option><option value="fraction" data-i="sensorUnit_fraction"></option></select></label><input id="sensor-file" type="file" accept=".csv,text/csv" aria-label="CSV"/><button id="sensor-run" class="primary" data-i="sensorRun"></button><p id="sensor-status" role="status"></p><div id="sensor-output"></div></details><p id="profile-info"></p><button data-i="account" id="account"></button> <a data-i="navBot" hidden="" id="bot-link" rel="noopener" target="_blank"></a><footer><span>AgroAI</span><p data-i="footer">Sentinel‑2 L2A · Зоны осмотра рассчитываются по пикселям снимка.</p></footer></section>
 
 </main>
 <dialog id="field-dialog"><form id="field-form">
