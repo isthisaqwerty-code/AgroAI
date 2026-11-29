@@ -45,6 +45,17 @@ class SensorValidation(unittest.TestCase):
 
 
 class RiskValidation(unittest.TestCase):
+    def test_later_problem_overrides_an_earlier_healthy_visit(self):
+        geometry = {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]}
+        snapshot = {"id": "scan", "asOf": "2026-01-01T00:00:00+00:00",
+                    "zones": [{"id": "R1C1", "geometry": geometry,
+                               "features": [.5, .2, None, None, .9, 0, None, None, "tomato"]}]}
+        notes = [{"date": f"2026-01-0{day}T00:00:00+00:00", "reviewOutcome": outcome,
+                  "point": {"lng": .5, "lat": .5}} for day, outcome in [(2, "healthy"), (4, "problem")]]
+        rows = samples([{"id": "field", "notes": notes, "measurements": [snapshot]}])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["target"], 1)
+
     def test_uninspected_fields_do_not_become_negative_labels(self):
         self.assertEqual(samples([{"id": "field", "notes": [], "measurements": []}]), [])
         with tempfile.TemporaryDirectory() as directory:

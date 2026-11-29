@@ -20,35 +20,35 @@ def timestamp(value):
 
 def samples(fields):
     rows = []
-    seen = set()
+    now = datetime.now(timezone.utc)
     for field in fields:
-        notes = [n for n in field.get("notes", []) if n.get("reviewOutcome") in ("problem", "healthy") and n.get("point")]
-        # Each confirmed inspection labels its latest preceding scan once.
-        for note in sorted(notes, key=lambda n: n["date"]):
-            when = timestamp(note["date"])
-            point = Point(note["point"]["lng"], note["point"]["lat"])
-            candidates = []
-            for snapshot in field.get("measurements", []):
-                elapsed = (when - timestamp(snapshot["asOf"])).total_seconds()
-                if not 0 <= elapsed <= 7 * 86400:
+        notes = [n for n in field.get("notes", [])
+                 if n.get("reviewOutcome") in ("problem", "healthy") and n.get("point")]
+        for snapshot in field.get("measurements", []):
+            origin = timestamp(snapshot["asOf"])
+            for zone in snapshot["zones"]:
+                if zone["features"] is None:
                     continue
-                for zone in snapshot["zones"]:
-                    if shape(zone["geometry"]).covers(point) and zone["features"] is not None:
-                        candidates.append((snapshot, zone))
-            if not candidates:
-                continue
-            snapshot, zone = max(candidates, key=lambda pair: pair[0]["asOf"])
-            key = (field["id"], snapshot["id"], zone["id"])
-            if key in seen:
-                continue
-            seen.add(key)
-            features = zone["features"]
-            if len(features) != len(FEATURES):
-                raise ValueError("Incorrect feature schema")
-            values = [np.nan if x is None else x for x in features[:8]] + [str(features[8])]
-            rows.append({"field": field["id"], "zone": zone["id"], "asOf": timestamp(snapshot["asOf"]).astimezone(timezone.utc).isoformat(), "features": values,
-                         "target": int(note["reviewOutcome"] == "problem"),
-                         "rule": float(zone.get("ruleScore", 0))})
+                polygon = shape(zone["geometry"])
+                outcomes = []
+                for note in notes:
+                    elapsed = (timestamp(note["date"]) - origin).total_seconds()
+                    if 0 <= elapsed <= 7 * 86400 and polygon.covers(Point(note["point"]["lng"], note["point"]["lat"])):
+                        outcomes.append(int(note["reviewOutcome"] == "problem"))
+                if not outcomes:
+                    continue
+                target = max(outcomes)
+                # An early healthy visit does not close the remaining forecast horizon.
+                if not target and (now - origin).total_seconds() < 7 * 86400:
+                    continue
+                features = zone["features"]
+                if len(features) != len(FEATURES):
+                    raise ValueError("Incorrect feature schema")
+                values = [np.nan if x is None else x for x in features[:8]] + [str(features[8])]
+                rows.append({"field": field["id"], "zone": zone["id"],
+                             "asOf": origin.astimezone(timezone.utc).isoformat(),
+                             "features": values, "target": target,
+                             "rule": float(zone.get("ruleScore", 0))})
     return rows
 
 
@@ -72,7 +72,8 @@ def train(source, destination):
     # Deterministic farm holdout with a later forecast origin than training data.
     holdout = set(sorted(field_ids, key=lambda x: hashlib.sha256(x.encode()).hexdigest())[:max(1, len(field_ids) // 5)])
     cutoff = sorted(r["asOf"] for r in rows)[int(len(rows) * 0.7)]
-    training = [r for r in rows if r["field"] not in holdout and r["asOf"] < cutoff]
+    training = [r for r in rows if r["field"] not in holdout and
+                (timestamp(cutoff) - timestamp(r["asOf"])).total_seconds() > 7 * 86400]
     test = [r for r in rows if r["field"] in holdout and r["asOf"] >= cutoff]
     if min(len(training), len(test)) < 2 or any(len({r["target"] for r in split}) < 2 for split in (training, test)):
         raise ValueError("Farm and future-time holdout needs both outcomes in training and test")
